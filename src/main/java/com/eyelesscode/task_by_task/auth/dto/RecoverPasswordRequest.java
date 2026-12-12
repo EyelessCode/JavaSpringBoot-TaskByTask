@@ -16,8 +16,10 @@ public record RecoverPasswordRequest(
                         message = "El correo electrónico no puede exceder los 255 caracteres")
                 String email,
         @Schema(
-                        description = "Código de recuperación de un solo uso (formato XXXX-XXXX)",
-                        example = "A1B2-C3D4")
+                        description =
+                                "Código de recuperación de un solo uso (10 caracteres"
+                                        + " alfanuméricos)",
+                        example = "A1B2C3D4E5")
                 @NotBlank(message = "El código de recuperación es obligatorio") String recoveryCode,
         @Schema(description = "Nueva contraseña (6 a 30 caracteres)", example = "NuevaClave123")
                 @NotBlank(message = "La nueva contraseña es obligatoria") @Size(
