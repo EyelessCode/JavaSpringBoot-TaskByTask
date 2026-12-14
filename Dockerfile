@@ -1,17 +1,14 @@
 # =============================================================================
 # Stage 1: Build executable JAR
 # =============================================================================
-FROM eclipse-temurin:21-jdk-alpine AS builder
+FROM maven:3.9-eclipse-temurin-21-alpine AS builder
 WORKDIR /workspace
 
-RUN apk add --no-cache curl unzip
-
-COPY mvnw pom.xml ./
-COPY .mvn .mvn
-RUN sed -i 's/\r$//' mvnw && chmod +x mvnw && (./mvnw dependency:resolve -B || true)
+COPY pom.xml ./
+RUN mvn dependency:resolve -B || true
 
 COPY src src
-RUN ./mvnw package -DskipTests -B && cp target/task-by-task-*.jar /workspace/app.jar
+RUN mvn package -DskipTests -B && cp target/task-by-task-*.jar /workspace/app.jar
 
 # =============================================================================
 # Stage 2: Minimal non-root JRE runtime
