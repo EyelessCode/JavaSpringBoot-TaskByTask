@@ -1,5 +1,7 @@
 # Task by Task — Backend API (`v1.0.0-mvp`)
 
+[![CI](https://github.com/EyelessCode/JavaSpringBoot-TaskByTask/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/EyelessCode/JavaSpringBoot-TaskByTask/actions/workflows/ci.yml)
+
 API REST en **Java 21 + Spring Boot 4.1.2** para **Task by Task**, una plataforma web en español enfocada en organizar tareas personales por grupos y etiquetas, aplicar filtros combinados con paginación Keyset y recibir notificaciones in-app y Web Push por navegador al vencimiento de tareas.
 
 ## Alcance MVP y Documentación
@@ -58,7 +60,7 @@ En `dev`:
 ./mvnw test
 ```
 
-La suite completa ejecuta **263 pruebas** unitarias e integración contra PostgreSQL real usando **Testcontainers** (`postgres:alpine`, requiere Docker activo).
+La suite completa ejecuta **263 pruebas** unitarias e integración contra PostgreSQL real usando **Testcontainers** (`postgres:alpine`, requiere Docker activo). En GitHub Actions, el workflow [`ci.yml`](.github/workflows/ci.yml) ejecuta automáticamente los jobs `quality` y `e2e` en cada `push` o `pull_request` sobre `main` y `develop`.
 
 ## Despliegue en Producción con Docker
 
