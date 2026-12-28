@@ -1,8 +1,8 @@
 # Especificación de Requisitos de Software (SRS)
 
 **Nombre del Proyecto:** Task by Task  
-**Versión:** 1.0  
-**Fecha:** 13/10/2026  
+**Versión:** 1.3  
+**Fecha:** 27/12/2026  
 **Autores:** Cristhian  
 **Organización / Cliente:** Proyecto personal de portafolio  
 
@@ -13,6 +13,9 @@
 | Versión | Fecha | Autor | Descripción del Cambio |
 | :--- | :--- | :--- | :--- |
 | 1.0 | 13/10/2026 | Cristhian | Versión inicial, derivada del SVD v1.0 (`TaskByTask-SVD.md`). |
+| 1.1 | 15/12/2026 | Cristhian | Evolución estructural de la vista de grupos (`RF-24`, `UI-02`) de cuadrícula rígida a panel lateral de grupos y lienzo principal de lista limpia; ajuste de redacción en `RF-22` ("elemento de la tarea"); soporte de tema claro y oscuro en `UI-01` respetando SVD 3.3. |
+| 1.2 | 27/12/2026 | Cristhian | Ampliación de `UI-02` para permitir contraer y expandir visualmente cada sección de grupo en el lienzo principal bajo demanda, sin alterar los filtros activos ni los datos del backend. |
+| 1.3 | 27/12/2026 | Cristhian | Incorporación de `UI-08` para documentar la persistencia local en el navegador del tema visual, los filtros activos del espacio de trabajo y las secciones de grupo contraídas por usuario; adición del detalle de contracción/expansión bajo demanda y autoexpansión al crear tareas en `RF-24`. |
 
 ---
 
@@ -42,7 +45,7 @@
 ## 1. Introducción
 
 ### 1.1 Propósito
-Este documento especifica los requisitos de software de **Task by Task**, versión 1.0 del análisis. Está dirigido al autor y desarrollador del proyecto, a quien lo evalúe como portafolio, y a quien diseñe, implemente o pruebe el sistema. Cada requisito está marcado con su **fase**:
+Este documento especifica los requisitos de software de **Task by Task**, versión 1.3 del análisis. Está dirigido al autor y desarrollador del proyecto, a quien lo evalúe como portafolio, y a quien diseñe, implemente o pruebe el sistema. Cada requisito está marcado con su **fase**:
 
 - **MVP:** se implementa en la versión inicial.
 - **Posterior:** está definido y aprobado, pero se implementa en versiones posteriores.
@@ -461,7 +464,7 @@ Task by Task es un sistema **independiente**, accesible desde el navegador. No r
   - **Independencia:** las etiquetas existen aunque no estén en ninguna tarea. No pertenecen a un usuario, así que se conservan si quien las creó sale del grupo.
   - **Editar desde una tarea:** reescribir una etiqueta en la tarea la **reemplaza solo en esa tarea**.
   - **Quitar de una tarea:** muestra una ventana que pregunta si se elimina **solo de la tarea** o también **del grupo** (y por tanto de todas sus tareas).
-  - **Visualización:** la tarjeta de la tarea muestra las primeras 5 etiquetas y el detalle muestra todas.
+  - **Visualización:** el elemento de la tarea muestra las primeras 5 etiquetas y el detalle muestra todas.
   - **Posterior:** en grupos compartidos, crear, modificar y eliminar etiquetas lo hacen gestor y creador (RF-09), y todos los miembros las ven.
 - **Salidas:** etiquetas asociadas a la tarea.
 
@@ -478,12 +481,14 @@ Task by Task es un sistema **independiente**, accesible desde el navegador. No r
 - **Código:** RF-24
 - **Nombre:** Vista de grupos
 - **Fase / Prioridad:** MVP / Alta
-- **Descripción:** La vista por defecto debe mostrar todos los grupos del usuario en una cuadrícula, cada uno con sus tareas según el filtro principal activo.
+- **Descripción:** La vista por defecto debe presentar un panel lateral de grupos junto con un lienzo principal que muestra una lista limpia de tareas según el filtro principal activo.
 - **Procesamiento:**
+  - El panel lateral de grupos permanece fijo en escritorio y se presenta como un menú deslizable (*drawer*) en móvil, manteniendo el grupo "Personal" fijado en la parte superior y permitiendo ver todos los grupos o seleccionar uno o varios según el filtro de grupo (RF-25).
+  - En el lienzo principal se listan las tareas de los grupos visibles: al mostrar todos los grupos o varios grupos seleccionados, el lienzo presenta secciones limpias por grupo; al seleccionar un único grupo, presenta directamente su lista de tareas.
+  - Cada sección de grupo visible puede contraerse o expandirse visualmente bajo demanda sin alterar los filtros activos ni los datos del backend, y se expande automáticamente al crear una nueva tarea en ese grupo (UI-02, UI-08).
   - Un grupo compartido muestra todas sus tareas a todos sus miembros, sin importar su rol ni la asignación.
-  - Con el filtro de grupo (RF-25), la cuadrícula muestra solo los grupos elegidos.
   - Se refresca manualmente (recargando la página o con un botón de refresco incorporado). No hay actualización en tiempo real (RF-33).
-- **Salidas:** cuadrícula de grupos con sus tareas.
+- **Salidas:** panel lateral de navegación y selección de grupos junto con el lienzo principal de tareas.
 
 #### RF-25: Filtros básicos
 - **Código:** RF-25
@@ -632,13 +637,14 @@ Task by Task es un sistema **independiente**, accesible desde el navegador. No r
 ### 3.2 Requisitos de Interfaces Externas
 
 #### 3.2.1 Interfaces de Usuario (UI)
-- **UI-01:** la interfaz es **responsive con enfoque Mobile-First**, y está en **español**.
-- **UI-02:** en la vista por defecto se muestran los grupos del usuario en una cuadrícula, cada uno con sus tareas (RF-24).
+- **UI-01:** la interfaz es **responsive con enfoque Mobile-First**, está en **español** y ofrece soporte de **tema claro y oscuro**, sin colores personalizados por tarea, grupo o etiqueta (ver SVD 3.3).
+- **UI-02:** en la vista por defecto se presenta un panel lateral de grupos (fijo en escritorio y como menú deslizable *drawer* en móvil, con "Personal" fijado arriba) junto con un lienzo principal que muestra las tareas en una lista limpia según los filtros activos (RF-24, RF-25). Cada sección de grupo visible en el lienzo principal puede contraerse o expandirse visualmente bajo demanda sin alterar los filtros activos ni los datos del backend.
 - **UI-03:** las acciones de una tarea (incluidas "Mover a…" y "Copiar a…") se agrupan en un menú de opciones de tres puntos verticales.
 - **UI-04:** una tarea pendiente vencida se muestra en rojo con un texto o ícono "Vencida". Una completada se muestra tachada (RF-14).
 - **UI-05:** las funciones propias de grupos compartidos (miembros, roles, asignación, invitar) **no aparecen** en grupos individuales, ni la opción de invitar cuando el grupo está lleno.
 - **UI-06:** las acciones destructivas (eliminar grupo, cuenta o etiqueta del grupo) piden confirmación y advierten sus consecuencias.
 - **UI-07:** el formato de hora (24 h por defecto, o 12 h) se aplica a toda la plataforma según la preferencia del usuario.
+- **UI-08:** las preferencias locales de interfaz se conservan en el navegador entre recargas: el tema visual (claro/oscuro, con detección inicial de la preferencia del sistema operativo) y, de forma aislada por usuario, los filtros activos del espacio de trabajo (filtro principal de estado y grupos seleccionados) junto con las secciones de grupo contraídas. Las referencias a grupos eliminados se depuran automáticamente, las preferencias del usuario se limpian al eliminar la cuenta (RF-05) y la búsqueda por título permanece efímera (no se persiste entre recargas).
 
 #### 3.2.2 Interfaces de Software
 - **Notificaciones del navegador:** mecanismo estándar del navegador para los avisos (RF-27). Su comportamiento depende del navegador y del sistema operativo.
@@ -725,7 +731,7 @@ Task by Task es un sistema **independiente**, accesible desde el navegador. No r
 | **RF-21** | CP-08 | Posterior | Baja | La tarea se repite y la interfaz muestra "Se repetirá: [fecha]". |
 | **RF-22** | CP-04 | MVP | Media | Las etiquetas se crean al escribir `;` o `,`, sin duplicados, con sugerencias, y la ventana de eliminación ofrece quitar de la tarea o del grupo. |
 | **RF-23** | CP-04 | Posterior | Baja | Una pantalla permite gestionar las etiquetas del grupo. |
-| **RF-24** | CP-05 | MVP | Alta | La vista por defecto muestra los grupos en cuadrícula, cada uno con sus tareas. |
+| **RF-24** | CP-05 | MVP | Alta | La vista por defecto presenta el panel lateral de grupos (fijo en escritorio y deslizable en móvil, con "Personal" fijado arriba) y el lienzo principal con la lista limpia de tareas según los filtros activos. |
 | **RF-25** | CP-05 | MVP | Alta | Los filtros principal, título y grupo se combinan correctamente. |
 | **RF-26** | CP-09 | Posterior | Media | El rango de fechas y el filtro por etiqueta funcionan con las reglas definidas. La vista de resultados solo incluye las tareas asignadas al usuario. |
 | **RF-27** | CP-06 | MVP | Alta | El aviso llega cuando hay permiso y el entorno lo permite. Si no hay permiso, se muestra el recordatorio de activarlo con el límite de 8 h. |

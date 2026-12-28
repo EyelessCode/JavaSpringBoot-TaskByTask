@@ -32,6 +32,7 @@ RESTful backend API for **Task by Task**, a Spanish-language, Mobile-First web p
 - Follow the strict SDD flow inside each feature folder: `spec.md` (what/why) -> `plan.md` (how/architecture) -> `tasks.md` (atomic execution).
 - Work in small, atomic tasks following `tasks.md`; mark tasks as completed (`[x]`) as you progress and never make massive unrequested refactors.
 - After completing a session or milestone, update `MEMORY.md` with new decisions, learnings, or status changes.
+- **SRS/SVD Cross-Repo Sync:** Before editing `docs/TaskByTask-SRS.md` or starting a new spec (`docs/specs/NNN-*`), compare its version against the sibling repo (`../react-frontend-taskByTask/docs/TaskByTask-SRS.md`); if the sibling has a higher version, sync it first (`docs(srs): sincronizar SRS vX.Y`). Domain/API/data/SVD changes (`RF-XX`, `RNF-XX`, Appendix B) are authored here first; pure UI/browser changes (`UI-XX`) may be authored in the frontend and synced here.
 
 ## Boundaries
 - ✅ **Always:** Validate all Appendix B limits and permissions in the backend (`RNF-07`) returning Spanish `ProblemDetail` (RFC 7807) responses; hash passwords and the 8 single-use recovery codes via `PasswordEncoderFactories.createDelegatingPasswordEncoder()`; run Spotless and tests before finishing.
