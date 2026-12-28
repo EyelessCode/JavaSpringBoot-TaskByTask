@@ -10,11 +10,15 @@ import org.springframework.data.repository.query.Param;
 
 public interface TaskRepository extends JpaRepository<Task, Long>, TaskQueryRepository {
 
-    @Query("SELECT t FROM Task t JOIN FETCH t.group g JOIN FETCH g.creator WHERE t.id = :taskId")
+    @Query(
+            "SELECT t FROM Task t JOIN FETCH t.group g JOIN FETCH g.creator"
+                    + " LEFT JOIN FETCH t.assignedUser WHERE t.id = :taskId")
     Optional<Task> findByIdWithGroupAndCreator(@Param("taskId") Long taskId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT t FROM Task t JOIN FETCH t.group g JOIN FETCH g.creator WHERE t.id = :taskId")
+    @Query(
+            "SELECT t FROM Task t JOIN FETCH t.group g JOIN FETCH g.creator"
+                    + " LEFT JOIN FETCH t.assignedUser WHERE t.id = :taskId")
     Optional<Task> findByIdForUpdate(@Param("taskId") Long taskId);
 
     @Query(

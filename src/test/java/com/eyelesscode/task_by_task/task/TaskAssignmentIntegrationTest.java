@@ -177,7 +177,12 @@ class TaskAssignmentIntegrationTest extends AbstractIntegrationTest {
                                         "{\"title\": \"No\", \"assignedUserId\": "
                                                 + creator.userId()
                                                 + "}"))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(
+                        jsonPath("$.detail")
+                                .value(
+                                        TaskAssigneeService
+                                                .INDIVIDUAL_GROUP_ASSIGN_FORBIDDEN_MESSAGE));
 
         // Create task in shared group with assignedUserId = bogotaMember
         MvcResult createRes =
@@ -244,7 +249,10 @@ class TaskAssignmentIntegrationTest extends AbstractIntegrationTest {
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"assignedUserId\": " + outsider.userId() + "}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.title").value("Solicitud inválida"));
+                .andExpect(jsonPath("$.title").value("Solicitud inválida"))
+                .andExpect(
+                        jsonPath("$.detail")
+                                .value(TaskAssigneeService.ASSIGNEE_NOT_MEMBER_MESSAGE));
 
         // VISITOR cannot assign -> 403
         mockMvc.perform(
@@ -306,5 +314,92 @@ class TaskAssignmentIntegrationTest extends AbstractIntegrationTest {
                 .extracting(Notification::getEventType)
                 .containsExactlyInAnyOrder(
                         NotificationEventType.TASK_ASSIGNED, NotificationEventType.TASK_UNASSIGNED);
+
+        // Issue #1 regression: uncompleting a completed assigned shared-group task must NOT throw
+        // LazyInitializationException and must reschedule jobs in the assignee's ZoneId
+        mockMvc.perform(
+                        patch("/api/v1/tasks/" + taskId + "/assignee")
+                                .cookie(creator.sessionCookie())
+                                .with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"assignedUserId\": " + madridMember.userId() + "}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(
+                        patch("/api/v1/tasks/" + taskId + "/completion")
+                                .cookie(madridMember.sessionCookie())
+                                .with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"completed\": true}"))
+                .andExpect(status().isOk());
+        assertThat(getJobExecutionTime("task-due-notification", "task-due-" + taskId)).isNull();
+        mockMvc.perform(
+                        patch("/api/v1/tasks/" + taskId + "/completion")
+                                .cookie(madridMember.sessionCookie())
+                                .with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"completed\": false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.completed").value(false));
+        assertThat(getJobExecutionTime("task-due-notification", "task-due-" + taskId))
+                .isEqualTo(expectedMadridDue);
+        assertThat(
+                        getJobExecutionTime(
+                                "task-reminder-notification",
+                                "task-reminder-" + taskId + "-HOURS_1"))
+                .isEqualTo(expectedMadridDue.minusSeconds(3600));
+
+        // Optional EC-08: unassigned shared-group task with reminders persists rows with 0 jobs,
+        // then assigning schedules them in the assignee's ZoneId
+        MvcResult unassignedRes =
+                mockMvc.perform(
+                                post("/api/v1/groups/" + sharedGroupId + "/tasks")
+                                        .cookie(creator.sessionCookie())
+                                        .with(csrf())
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(
+                                                """
+                                                {
+                                                  "title": "Sin asignar con aviso",
+                                                  "dueDate": "2027-01-12",
+                                                  "dueTime": "10:00:00",
+                                                  "reminders": ["MINUTES_30"]
+                                                }
+                                                """))
+                        .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.reminders.length()").value(1))
+                        .andReturn();
+        Long unassignedTaskId =
+                objectMapper
+                        .readTree(unassignedRes.getResponse().getContentAsString())
+                        .get("id")
+                        .asLong();
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT COUNT(*) FROM task_reminders WHERE task_id = ?",
+                                Integer.class,
+                                unassignedTaskId))
+                .isEqualTo(1);
+        assertThat(getJobExecutionTime("task-due-notification", "task-due-" + unassignedTaskId))
+                .isNull();
+        assertThat(
+                        getJobExecutionTime(
+                                "task-reminder-notification",
+                                "task-reminder-" + unassignedTaskId + "-MINUTES_30"))
+                .isNull();
+
+        mockMvc.perform(
+                        patch("/api/v1/tasks/" + unassignedTaskId + "/assignee")
+                                .cookie(creator.sessionCookie())
+                                .with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"assignedUserId\": " + bogotaMember.userId() + "}"))
+                .andExpect(status().isOk());
+        assertThat(getJobExecutionTime("task-due-notification", "task-due-" + unassignedTaskId))
+                .isEqualTo(expectedBogotaDue);
+        assertThat(
+                        getJobExecutionTime(
+                                "task-reminder-notification",
+                                "task-reminder-" + unassignedTaskId + "-MINUTES_30"))
+                .isEqualTo(expectedBogotaDue.minusSeconds(1800));
     }
 }

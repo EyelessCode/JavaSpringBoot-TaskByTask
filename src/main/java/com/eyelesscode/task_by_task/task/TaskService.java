@@ -4,6 +4,7 @@ import com.eyelesscode.task_by_task.group.Group;
 import com.eyelesscode.task_by_task.group.GroupAccessContext;
 import com.eyelesscode.task_by_task.group.GroupAuthorizationService;
 import com.eyelesscode.task_by_task.group.GroupMembershipRepository;
+import com.eyelesscode.task_by_task.group.GroupRepository;
 import com.eyelesscode.task_by_task.shared.error.BadRequestException;
 import com.eyelesscode.task_by_task.shared.error.ResourceConflictException;
 import com.eyelesscode.task_by_task.shared.error.ResourceNotFoundException;
@@ -51,12 +52,13 @@ public class TaskService {
     private static final int MIN_PAGE_LIMIT = 1;
     private static final int MAX_PAGE_LIMIT = 50;
     static final String SHARED_GROUP_MOVE_COPY_FORBIDDEN_MESSAGE =
-            "No se puede mover ni copiar tareas hacia o desde un grupo compartido.";
+            "Mover y copiar tareas con grupos compartidos no está disponible todavía";
 
     private final TaskRepository taskRepository;
     private final TaskTagRepository taskTagRepository;
     private final SubtaskRepository subtaskRepository;
     private final TaskReminderRepository taskReminderRepository;
+    private final GroupRepository groupRepository;
     private final GroupAuthorizationService groupAuthorizationService;
     private final GroupMembershipRepository groupMembershipRepository;
     private final CollaborationNotificationPort collaborationNotificationPort;
@@ -72,6 +74,7 @@ public class TaskService {
             TaskTagRepository taskTagRepository,
             SubtaskRepository subtaskRepository,
             TaskReminderRepository taskReminderRepository,
+            GroupRepository groupRepository,
             GroupAuthorizationService groupAuthorizationService,
             GroupMembershipRepository groupMembershipRepository,
             CollaborationNotificationPort collaborationNotificationPort,
@@ -85,6 +88,7 @@ public class TaskService {
         this.taskTagRepository = taskTagRepository;
         this.subtaskRepository = subtaskRepository;
         this.taskReminderRepository = taskReminderRepository;
+        this.groupRepository = groupRepository;
         this.groupAuthorizationService = groupAuthorizationService;
         this.groupMembershipRepository = groupMembershipRepository;
         this.collaborationNotificationPort = collaborationNotificationPort;
@@ -675,6 +679,11 @@ public class TaskService {
                         ? List.of()
                         : groupIds.stream().filter(Objects::nonNull).distinct().toList();
         if (!distinctGroupIds.isEmpty()) {
+            List<Group> foundGroups = groupRepository.findAllByIdInWithCreator(distinctGroupIds);
+            if (foundGroups.size() != distinctGroupIds.size()) {
+                throw new ResourceNotFoundException(
+                        GroupAuthorizationService.GROUP_NOT_FOUND_MESSAGE);
+            }
             for (Long groupId : distinctGroupIds) {
                 groupAuthorizationService.requireMember(groupId, userId);
             }

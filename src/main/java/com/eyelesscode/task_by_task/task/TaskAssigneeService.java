@@ -40,9 +40,9 @@ public class TaskAssigneeService {
     static final String ASSIGNEE_REQUIRED_FIELD_MESSAGE =
             "Debe enviar el campo 'assignedUserId' (número entero o null para desasignar)";
     static final String INDIVIDUAL_GROUP_ASSIGN_FORBIDDEN_MESSAGE =
-            "No se pueden asignar tareas en un grupo individual";
+            "La asignación de tareas solo está disponible en grupos compartidos";
     static final String ASSIGNEE_NOT_MEMBER_MESSAGE =
-            "El usuario asignado debe ser un miembro actual del grupo";
+            "El usuario asignado debe ser miembro actual del grupo";
 
     private final TaskRepository taskRepository;
     private final TaskTagRepository taskTagRepository;

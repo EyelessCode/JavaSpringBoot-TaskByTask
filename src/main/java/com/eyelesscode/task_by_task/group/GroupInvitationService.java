@@ -114,10 +114,13 @@ public class GroupInvitationService {
                 groupInvitationRepository.findPendingByGroupIdAndInviteeId(
                         groupId, invitee.getId());
         if (existingPending.isPresent()) {
-            boolean expired = expirationHandler.expireInvitationIfDue(existingPending.get(), now);
-            if (!expired) {
+            GroupInvitation existing = existingPending.get();
+            if (existing.getExpiresAt().isAfter(now)) {
                 throw new ResourceConflictException(DUPLICATE_PENDING_MESSAGE);
             }
+            // Overdue: transition lazily if still PENDING; even if another thread expired it
+            // concurrently (returning false), allow re-invitation per INV-REQ-07.
+            expirationHandler.expireInvitationIfDue(existing, now);
         }
 
         User inviter = group.getCreator();

@@ -99,7 +99,7 @@ public class GroupInvitationExpirationHandler {
         }
 
         Instant now = dateTimeProvider.now().truncatedTo(ChronoUnit.MICROS);
-        if (invitation.getExpiresAt().isAfter(now.plusSeconds(1))) {
+        if (invitation.getExpiresAt().isAfter(now)) {
             return Optional.of(invitation.getExpiresAt().truncatedTo(ChronoUnit.MICROS));
         }
 

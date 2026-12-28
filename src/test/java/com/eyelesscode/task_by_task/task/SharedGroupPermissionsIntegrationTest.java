@@ -281,14 +281,28 @@ class SharedGroupPermissionsIntegrationTest extends AbstractIntegrationTest {
                                 .with(csrf())
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"targetGroupId\": " + creator.personalGroupId() + "}"))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(
+                        jsonPath("$.detail")
+                                .value(TaskService.SHARED_GROUP_MOVE_COPY_FORBIDDEN_MESSAGE));
         mockMvc.perform(
                         post("/api/v1/tasks/" + taskId + "/copy")
                                 .cookie(creator.sessionCookie())
                                 .with(csrf())
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"targetGroupId\": " + creator.personalGroupId() + "}"))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(
+                        jsonPath("$.detail")
+                                .value(TaskService.SHARED_GROUP_MOVE_COPY_FORBIDDEN_MESSAGE));
+
+        // Issue #2 regression (SHG-REQ-04 / TSK-REQ-17): mixed [unauthorized, nonExistent] -> 404
+        mockMvc.perform(
+                        get("/api/v1/tasks")
+                                .cookie(outsider.sessionCookie())
+                                .param("groupIds", sharedGroupId + ",999999"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Grupo no encontrado"));
     }
 
     @Test
