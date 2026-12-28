@@ -14,7 +14,7 @@
 
 ## Tareas de Implementación
 
-- [ ] **T1: Migración aditiva Flyway `V2__add_subtasks_and_reminders.sql` (*Ask-First*), entidades JPA (`Subtask`, `TaskReminder`, `ReminderOffset`), repositorios y `DateTimeProvider.calculateDueInstant`**
+- [x] **T1: Migración aditiva Flyway `V2__add_subtasks_and_reminders.sql` (*Ask-First*), entidades JPA (`Subtask`, `TaskReminder`, `ReminderOffset`), repositorios y `DateTimeProvider.calculateDueInstant`**
   - **Requisitos cubiertos:** `SUB-REQ-02`, `REM-REQ-01`, `REM-REQ-02`, `EC-10`, `RNF-19`, `RNF-20`.
   - **Prerrequisito *Ask-First* (`AGENTS.md`):** Confirmar aprobación explícita del usuario para crear `src/main/resources/db/migration/V2__add_subtasks_and_reminders.sql` antes de escribir el archivo SQL.
   - **Archivos a crear/modificar:**

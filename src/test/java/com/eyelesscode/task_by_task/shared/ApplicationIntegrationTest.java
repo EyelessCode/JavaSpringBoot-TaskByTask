@@ -15,9 +15,18 @@ import com.eyelesscode.task_by_task.group.GroupMembershipRepository;
 import com.eyelesscode.task_by_task.group.GroupRepository;
 import com.eyelesscode.task_by_task.notification.PushSubscription;
 import com.eyelesscode.task_by_task.notification.PushSubscriptionRepository;
+import com.eyelesscode.task_by_task.task.ReminderOffset;
+import com.eyelesscode.task_by_task.task.Subtask;
+import com.eyelesscode.task_by_task.task.SubtaskRepository;
+import com.eyelesscode.task_by_task.task.Task;
+import com.eyelesscode.task_by_task.task.TaskReminder;
+import com.eyelesscode.task_by_task.task.TaskReminderRepository;
+import com.eyelesscode.task_by_task.task.TaskRepository;
 import com.eyelesscode.task_by_task.user.User;
 import com.eyelesscode.task_by_task.user.UserRepository;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -37,6 +46,9 @@ class ApplicationIntegrationTest extends AbstractIntegrationTest {
     @Autowired private GroupRepository groupRepository;
     @Autowired private GroupMembershipRepository groupMembershipRepository;
     @Autowired private PushSubscriptionRepository pushSubscriptionRepository;
+    @Autowired private TaskRepository taskRepository;
+    @Autowired private SubtaskRepository subtaskRepository;
+    @Autowired private TaskReminderRepository taskReminderRepository;
 
     @Test
     @DisplayName(
@@ -71,6 +83,156 @@ class ApplicationIntegrationTest extends AbstractIntegrationTest {
                         "spring_session",
                         "spring_session_attributes",
                         "scheduled_tasks");
+    }
+
+    @Test
+    @DisplayName(
+            "Debe aplicar la migración V2 con las tablas subtasks y task_reminders y sus"
+                    + " restricciones")
+    void shouldApplyV2MigrationWithSubtasksAndRemindersTables() {
+        Integer flywayV2Count =
+                jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '2' AND success"
+                                + " = TRUE",
+                        Integer.class);
+        assertThat(flywayV2Count).isEqualTo(1);
+
+        List<String> tables =
+                jdbcTemplate.queryForList(
+                        "SELECT LOWER(table_name) FROM information_schema.tables WHERE table_schema"
+                                + " = 'public'",
+                        String.class);
+        assertThat(tables).contains("subtasks", "task_reminders");
+
+        List<String> constraints =
+                jdbcTemplate.queryForList(
+                        "SELECT conname FROM pg_constraint WHERE conrelid IN"
+                            + " ('public.subtasks'::regclass, 'public.task_reminders'::regclass)",
+                        String.class);
+        assertThat(constraints)
+                .contains(
+                        "chk_subtasks_title_len",
+                        "chk_task_reminders_offset",
+                        "uq_task_reminders_task_offset");
+
+        List<String> indexes =
+                jdbcTemplate.queryForList(
+                        "SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename"
+                                + " = 'subtasks'",
+                        String.class);
+        assertThat(indexes).contains("idx_subtasks_task_order");
+    }
+
+    @Test
+    @Transactional
+    @DisplayName(
+            "Debe persistir y consultar subtareas y recordatorios con ddl-auto=validate y"
+                    + " eliminarlos en cascada")
+    void shouldPersistAndQuerySubtasksAndReminders() {
+        Instant now = Instant.parse("2027-01-01T12:00:00Z");
+        User user =
+                userRepository.saveAndFlush(
+                        new User(
+                                "subtasks@example.com",
+                                "SubtaskUser1",
+                                "Subtask User",
+                                "{bcrypt}$2a$10$dummyhash",
+                                "UTC",
+                                "24H",
+                                now,
+                                now));
+        Group group = groupRepository.saveAndFlush(new Group(user, "Personal", true, now, now));
+        Task task =
+                taskRepository.saveAndFlush(
+                        new Task(
+                                group,
+                                null,
+                                "Tarea con subtareas",
+                                null,
+                                false,
+                                null,
+                                LocalDate.of(2027, 1, 5),
+                                LocalTime.of(10, 0),
+                                now,
+                                now));
+        Task otherTask =
+                taskRepository.saveAndFlush(
+                        new Task(group, null, "Otra", null, false, null, null, null, now, now));
+
+        Subtask first =
+                subtaskRepository.saveAndFlush(new Subtask(task, "Paso 1", false, now, now));
+        Subtask second =
+                subtaskRepository.saveAndFlush(new Subtask(task, "Paso 2", true, now, now));
+        subtaskRepository.saveAndFlush(new Subtask(otherTask, "Paso X", false, now, now));
+
+        assertThat(subtaskRepository.findByTaskIdOrderByCreatedAtAscIdAsc(task.getId()))
+                .extracting(Subtask::getId)
+                .containsExactly(first.getId(), second.getId());
+        assertThat(
+                        subtaskRepository.findByTaskIdInOrderByCreatedAtAscIdAsc(
+                                List.of(task.getId(), otherTask.getId())))
+                .hasSize(3);
+        assertThat(subtaskRepository.findByIdWithTaskGroupAndCreator(first.getId()))
+                .hasValueSatisfying(
+                        s ->
+                                assertThat(s.getTask().getGroup().getCreator().getId())
+                                        .isEqualTo(user.getId()));
+        assertThat(subtaskRepository.countByTaskId(task.getId())).isEqualTo(2L);
+        assertThat(subtaskRepository.countByTaskIdAndCompletedFalse(task.getId())).isEqualTo(1L);
+
+        Instant later = now.plusSeconds(60);
+        assertThat(subtaskRepository.updateCompletedByTaskId(task.getId(), true, later))
+                .isEqualTo(1);
+        assertThat(subtaskRepository.countByTaskIdAndCompletedFalse(task.getId())).isZero();
+        assertThat(subtaskRepository.countByTaskIdAndCompletedFalse(otherTask.getId()))
+                .isEqualTo(1L);
+
+        Task reloadedTask = taskRepository.findById(task.getId()).orElseThrow();
+        TaskReminder reminder =
+                taskReminderRepository.saveAndFlush(
+                        new TaskReminder(reloadedTask, ReminderOffset.HOURS_1, now));
+        taskReminderRepository.saveAndFlush(
+                new TaskReminder(reloadedTask, ReminderOffset.DAYS_1, now));
+        assertThat(reminder.getId()).isNotNull();
+        assertThat(taskReminderRepository.findByTaskId(task.getId()))
+                .extracting(TaskReminder::getOffset)
+                .containsExactlyInAnyOrder(ReminderOffset.HOURS_1, ReminderOffset.DAYS_1);
+        assertThat(taskReminderRepository.findByTaskIdIn(List.of(task.getId(), otherTask.getId())))
+                .hasSize(2);
+        assertThat(
+                        taskReminderRepository.findByTaskIdAndOffset(
+                                task.getId(), ReminderOffset.HOURS_1))
+                .isPresent();
+        assertThat(
+                        taskReminderRepository.existsByTaskIdAndOffset(
+                                task.getId(), ReminderOffset.DAYS_1))
+                .isTrue();
+        assertThat(
+                        taskReminderRepository.existsByTaskIdAndOffset(
+                                task.getId(), ReminderOffset.MINUTES_15))
+                .isFalse();
+
+        taskReminderRepository.deleteByTaskId(task.getId());
+        assertThat(taskReminderRepository.findByTaskId(task.getId())).isEmpty();
+
+        taskReminderRepository.saveAndFlush(
+                new TaskReminder(
+                        taskRepository.findById(task.getId()).orElseThrow(),
+                        ReminderOffset.MINUTES_30,
+                        now));
+        jdbcTemplate.update("DELETE FROM tasks WHERE id = ?", task.getId());
+        Integer remainingSubtasks =
+                jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM subtasks WHERE task_id = ?",
+                        Integer.class,
+                        task.getId());
+        Integer remainingReminders =
+                jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM task_reminders WHERE task_id = ?",
+                        Integer.class,
+                        task.getId());
+        assertThat(remainingSubtasks).isZero();
+        assertThat(remainingReminders).isZero();
     }
 
     @Test

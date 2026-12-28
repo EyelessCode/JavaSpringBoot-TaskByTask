@@ -8,6 +8,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
@@ -106,5 +107,14 @@ public class DateTimeProvider {
     public Optional<Instant> calculateDueTriggerInstant(
             LocalDate dueDate, LocalTime dueTime, ZoneId userZone) {
         return calculateDueTriggerInstant(dueDate, dueTime, userZone, now());
+    }
+
+    public Instant calculateDueInstant(LocalDate dueDate, LocalTime dueTime, ZoneId userZone) {
+        Objects.requireNonNull(dueDate, "dueDate must not be null");
+        Objects.requireNonNull(dueTime, "dueTime must not be null");
+        Objects.requireNonNull(userZone, "userZone must not be null");
+        return ZonedDateTime.of(dueDate, dueTime, userZone)
+                .toInstant()
+                .truncatedTo(ChronoUnit.MICROS);
     }
 }
