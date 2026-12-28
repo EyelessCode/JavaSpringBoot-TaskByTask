@@ -80,7 +80,7 @@
     - Actualizar `TaskMapperTest` y crear `SubtaskAndReminderMapperTest`; ejecutar regresión sobre todas las suites existentes de `task/`.
   - **Criterio de finalización (Done when):** `./mvnw spotless:check compile test-compile` y `./mvnw test -Dtest=TaskMapperTest,SubtaskAndReminderMapperTest,Task*IntegrationTest` pasan al 100%.
 
-- [ ] **T4: API REST de Subtareas (`SubtaskService`, `SubtaskController`, DTOs) y suite de integración `RF-18`**
+- [x] **T4: API REST de Subtareas (`SubtaskService`, `SubtaskController`, DTOs) y suite de integración `RF-18`**
   - **Requisitos cubiertos:** `SUB-REQ-02`, `SUB-REQ-05` a `SUB-REQ-12`, `SRM-REQ-01` a `SRM-REQ-05`, `EC-01`, `EC-02`, `EC-03`, `EC-04`, `EC-05`.
   - **Archivos a crear:**
     - `src/main/java/com/eyelesscode/task_by_task/task/dto/CreateSubtaskRequest.java`
