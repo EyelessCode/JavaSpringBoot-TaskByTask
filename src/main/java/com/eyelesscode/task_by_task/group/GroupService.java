@@ -6,6 +6,7 @@ import com.eyelesscode.task_by_task.group.dto.UpdateGroupRequest;
 import com.eyelesscode.task_by_task.shared.error.BadRequestException;
 import com.eyelesscode.task_by_task.shared.error.ResourceConflictException;
 import com.eyelesscode.task_by_task.shared.error.ResourceNotFoundException;
+import com.eyelesscode.task_by_task.shared.notification.CollaborationNotificationPort;
 import com.eyelesscode.task_by_task.shared.pagination.KeysetCursor;
 import com.eyelesscode.task_by_task.shared.pagination.KeysetCursorCodec;
 import com.eyelesscode.task_by_task.shared.pagination.KeysetPage;
@@ -33,6 +34,9 @@ public class GroupService {
     private final GroupRepository groupRepository;
     private final GroupMembershipRepository groupMembershipRepository;
     private final GroupAuthorizationService groupAuthorizationService;
+    private final GroupTaskCollaborationPort groupTaskCollaborationPort;
+    private final GroupInvitationSchedulePort groupInvitationSchedulePort;
+    private final CollaborationNotificationPort collaborationNotificationPort;
     private final UserRepository userRepository;
     private final DateTimeProvider dateTimeProvider;
     private final KeysetCursorCodec keysetCursorCodec;
@@ -42,6 +46,9 @@ public class GroupService {
             GroupRepository groupRepository,
             GroupMembershipRepository groupMembershipRepository,
             GroupAuthorizationService groupAuthorizationService,
+            GroupTaskCollaborationPort groupTaskCollaborationPort,
+            GroupInvitationSchedulePort groupInvitationSchedulePort,
+            CollaborationNotificationPort collaborationNotificationPort,
             UserRepository userRepository,
             DateTimeProvider dateTimeProvider,
             KeysetCursorCodec keysetCursorCodec,
@@ -49,6 +56,9 @@ public class GroupService {
         this.groupRepository = groupRepository;
         this.groupMembershipRepository = groupMembershipRepository;
         this.groupAuthorizationService = groupAuthorizationService;
+        this.groupTaskCollaborationPort = groupTaskCollaborationPort;
+        this.groupInvitationSchedulePort = groupInvitationSchedulePort;
+        this.collaborationNotificationPort = collaborationNotificationPort;
         this.userRepository = userRepository;
         this.dateTimeProvider = dateTimeProvider;
         this.keysetCursorCodec = keysetCursorCodec;
@@ -166,6 +176,22 @@ public class GroupService {
                     "El grupo Personal no puede ser eliminado ni convertido en compartido");
         }
 
+        List<GroupMembership> memberships =
+                groupMembershipRepository.findByGroupIdOrderByRoleAndJoinedAt(groupId);
+        if (memberships.size() >= 2) {
+            Map<Long, List<String>> assignedTitlesByUser =
+                    groupTaskCollaborationPort.getAssignedTaskTitlesByUser(groupId);
+            for (GroupMembership member : memberships) {
+                Long memberId = member.getUser().getId();
+                if (!memberId.equals(userId)) {
+                    List<String> titles = assignedTitlesByUser.getOrDefault(memberId, List.of());
+                    collaborationNotificationPort.notifyGroupDeleted(
+                            memberId, groupId, group.getName(), titles);
+                }
+            }
+        }
+
+        groupInvitationSchedulePort.cancelAllForGroup(groupId);
         jdbcTemplate.update(
                 """
                 DELETE FROM scheduled_tasks
@@ -177,6 +203,8 @@ public class GroupService {
                 groupId,
                 groupId);
 
+        groupMembershipRepository.deleteAll(memberships);
+        groupMembershipRepository.flush();
         groupRepository.delete(group);
         groupRepository.flush();
     }

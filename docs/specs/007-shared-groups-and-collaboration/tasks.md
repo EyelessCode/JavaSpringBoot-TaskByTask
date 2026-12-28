@@ -77,7 +77,7 @@
     - Actualizar `GroupMapperTest` y verificar regresión de las suites existentes de `group/`.
   - **Criterio de finalización (Done when):** `./mvnw spotless:check compile test-compile` y `./mvnw test -Dtest=GroupMapperTest,Group*IntegrationTest` pasan al 100%.
 
-- [ ] **T4: Gestión de miembros (`GET /members`, `PATCH /role`, `DELETE /members/{id}`, `DELETE /members/me`), `GroupTaskCollaborationPort` y eliminación de grupos compartidos**
+- [x] **T4: Gestión de miembros (`GET /members`, `PATCH /role`, `DELETE /members/{id}`, `DELETE /members/me`), `GroupTaskCollaborationPort` y eliminación de grupos compartidos**
   - **Requisitos cubiertos:** `SHG-REQ-05`, `SHG-REQ-06`, `SHG-REQ-07`, `ROL-REQ-02`, `ROL-REQ-03`, `ROL-REQ-04`, `ROL-REQ-05`, `COL-REQ-03`, `COL-REQ-06`, `COL-REQ-07`, `COL-REQ-08`, `EC-02`, `EC-09`, `EC-10`.
   - **Archivos a crear/modificar:**
     - `src/main/java/com/eyelesscode/task_by_task/group/GroupTaskCollaborationPort.java`
