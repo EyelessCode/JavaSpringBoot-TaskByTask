@@ -1,6 +1,7 @@
 package com.eyelesscode.task_by_task.group;
 
 import com.eyelesscode.task_by_task.shared.error.ResourceNotFoundException;
+import java.util.Optional;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
@@ -22,6 +23,10 @@ public class GroupAuthorizationService {
             GroupRepository groupRepository, GroupMembershipRepository groupMembershipRepository) {
         this.groupRepository = groupRepository;
         this.groupMembershipRepository = groupMembershipRepository;
+    }
+
+    public Optional<Group> requireGroupForUpdate(Long groupId) {
+        return groupRepository.findByIdForUpdateWithCreator(groupId);
     }
 
     public GroupAccessContext requireMember(Long groupId, Long userId) {

@@ -1,5 +1,7 @@
 package com.eyelesscode.task_by_task.notification;
 
+import com.eyelesscode.task_by_task.group.GroupInvitationExpirationHandler;
+import com.eyelesscode.task_by_task.group.GroupInvitationSchedulePort;
 import com.eyelesscode.task_by_task.task.TaskDueSchedulePort;
 import com.eyelesscode.task_by_task.task.TaskReminderSchedulePort;
 import com.github.kagkarlsson.scheduler.Scheduler;
@@ -63,6 +65,24 @@ public class NotificationSchedulerConfig {
                         (taskInstance, executionContext) -> {
                             Optional<Instant> rescheduled =
                                     jobService.processReminderJob(taskInstance.getId());
+                            if (rescheduled.isPresent()) {
+                                Instant nextInstant = rescheduled.get();
+                                return (completion, operations) ->
+                                        operations.reschedule(completion, nextInstant);
+                            }
+                            return new CompletionHandler.OnCompleteRemove<>();
+                        });
+    }
+
+    @Bean
+    public CustomTask<Void> groupInvitationExpirationTask(
+            GroupInvitationExpirationHandler expirationHandler) {
+        return Tasks.custom(GroupInvitationSchedulePort.TASK_NAME, Void.class)
+                .onDeadExecutionRevive()
+                .execute(
+                        (taskInstance, executionContext) -> {
+                            Optional<Instant> rescheduled =
+                                    expirationHandler.processExpirationJob(taskInstance.getId());
                             if (rescheduled.isPresent()) {
                                 Instant nextInstant = rescheduled.get();
                                 return (completion, operations) ->

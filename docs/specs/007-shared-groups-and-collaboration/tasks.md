@@ -96,7 +96,7 @@
     - Crear `GroupMemberAndLifecycleIntegrationTest` cubriendo todos los flujos, `EC-02`, `EC-09`, `EC-10`, `401`/CSRF `403`/`404`/`409`/`400`.
   - **Criterio de finalización (Done when):** `./mvnw spotless:check compile test-compile` y `./mvnw test -Dtest=GroupMemberAndLifecycleIntegrationTest,GroupRenameAndDeleteIntegrationTest` pasan al 100%.
 
-- [ ] **T5: Invitaciones dentro de la plataforma (`RF-10`), expiración atómica `expireInvitationIfDue` y handler `db-scheduler`**
+- [x] **T5: Invitaciones dentro de la plataforma (`RF-10`), expiración atómica `expireInvitationIfDue` y handler `db-scheduler`**
   - **Requisitos cubiertos:** `INV-REQ-01` a `INV-REQ-07`, `SHG-REQ-05`, `SHG-REQ-07`, `COL-REQ-05`, `COL-REQ-06`, `COL-REQ-07`, `COL-REQ-08`, `EC-01`, `EC-03`, `EC-04`, `EC-05`, `EC-09`.
   - **Archivos a crear/modificar:**
     - `src/main/java/com/eyelesscode/task_by_task/group/dto/CreateGroupInvitationRequest.java`
