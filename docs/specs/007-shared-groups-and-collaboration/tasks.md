@@ -115,7 +115,7 @@
     - Escribir `GroupInvitationIntegrationTest` (incluyendo carrera concurrente real por el 5to cupo con `ExecutorService`/`CountDownLatch` `EC-03`, `EC-01`, `EC-04`, `EC-05`, `EC-09`) e `InvitationExpirationSchedulerIntegrationTest` (`db-scheduler.enabled=true`, `@DirtiesContext(AFTER_CLASS)` + `Awaitility`).
   - **Criterio de finalización (Done when):** `./mvnw spotless:check compile test-compile` y `./mvnw test -Dtest=GroupInvitationIntegrationTest,InvitationExpirationSchedulerIntegrationTest` pasan al 100%.
 
-- [ ] **T6: Matriz cerrada de permisos `RF-09` en tareas, subtareas, recordatorios y etiquetas + eventos `COL-REQ-02` + guarda `409` en `move`/`copy`**
+- [x] **T6: Matriz cerrada de permisos `RF-09` en tareas, subtareas, recordatorios y etiquetas + eventos `COL-REQ-02` + guarda `409` en `move`/`copy`**
   - **Requisitos cubiertos:** `SHG-REQ-03`, `SHG-REQ-04`, `ROL-REQ-01`, `ROL-REQ-06`, `ASN-REQ-03`, `COL-REQ-02`, `EC-06`, `EC-11`, `EC-12`.
   - **Archivos a modificar/crear:**
     - `src/main/java/com/eyelesscode/task_by_task/task/TaskQueryRepositoryImpl.java`

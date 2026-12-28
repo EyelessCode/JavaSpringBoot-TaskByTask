@@ -39,6 +39,33 @@ public class TaskScheduleSyncService {
         syncReminders(task, userZone, now);
     }
 
+    /**
+     * Synchronizes jobs according to group sharing rules ({@code ASN-REQ-03}, {@code RF-20}, {@code
+     * RF-28}): shared groups notify ONLY {@code assignedUser} (cancelling all jobs when
+     * unassigned), while individual groups notify {@code creator}.
+     */
+    public void syncForGroupContext(
+            Task task, boolean isSharedGroup, ZoneId fallbackCreatorZone, Instant now) {
+        Objects.requireNonNull(task, "task must not be null");
+        Objects.requireNonNull(fallbackCreatorZone, "fallbackCreatorZone must not be null");
+        Objects.requireNonNull(now, "now must not be null");
+        if (isSharedGroup) {
+            if (task.getAssignedUser() == null) {
+                taskDueSchedulePort.cancel(task.getId());
+                taskReminderSchedulePort.cancelAllForTask(task.getId());
+                if (task.getDueDate() == null || task.getDueTime() == null) {
+                    taskReminderRepository.deleteByTaskId(task.getId());
+                }
+                return;
+            }
+            ZoneId assigneeZone =
+                    dateTimeProvider.parseZoneId(task.getAssignedUser().getTimezone());
+            syncDueAndReminders(task, assigneeZone, now);
+        } else {
+            syncDueAndReminders(task, fallbackCreatorZone, now);
+        }
+    }
+
     public void cancelAllJobsForTask(Long taskId) {
         Objects.requireNonNull(taskId, "taskId must not be null");
         taskDueSchedulePort.cancel(taskId);

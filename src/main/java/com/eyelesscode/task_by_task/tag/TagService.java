@@ -1,9 +1,11 @@
 package com.eyelesscode.task_by_task.tag;
 
 import com.eyelesscode.task_by_task.group.Group;
-import com.eyelesscode.task_by_task.group.GroupRepository;
+import com.eyelesscode.task_by_task.group.GroupAccessContext;
+import com.eyelesscode.task_by_task.group.GroupAuthorizationService;
 import com.eyelesscode.task_by_task.shared.error.BadRequestException;
 import com.eyelesscode.task_by_task.shared.error.ResourceNotFoundException;
+import com.eyelesscode.task_by_task.shared.notification.CollaborationNotificationPort;
 import com.eyelesscode.task_by_task.shared.pagination.KeysetCursor;
 import com.eyelesscode.task_by_task.shared.pagination.KeysetCursorCodec;
 import com.eyelesscode.task_by_task.shared.pagination.KeysetPage;
@@ -12,6 +14,8 @@ import com.eyelesscode.task_by_task.shared.security.SecurityUtils;
 import com.eyelesscode.task_by_task.shared.time.DateTimeProvider;
 import com.eyelesscode.task_by_task.tag.dto.CreateTagRequest;
 import com.eyelesscode.task_by_task.tag.dto.TagResponse;
+import com.eyelesscode.task_by_task.user.User;
+import com.eyelesscode.task_by_task.user.UserRepository;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -21,7 +25,6 @@ import java.util.Optional;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,19 +35,25 @@ public class TagService {
     private static final int MAX_PAGE_LIMIT = 50;
 
     private final TagRepository tagRepository;
-    private final GroupRepository groupRepository;
+    private final GroupAuthorizationService groupAuthorizationService;
+    private final CollaborationNotificationPort collaborationNotificationPort;
+    private final UserRepository userRepository;
     private final KeysetCursorCodec keysetCursorCodec;
     private final DateTimeProvider dateTimeProvider;
     private final JdbcTemplate jdbcTemplate;
 
     public TagService(
             TagRepository tagRepository,
-            GroupRepository groupRepository,
+            GroupAuthorizationService groupAuthorizationService,
+            CollaborationNotificationPort collaborationNotificationPort,
+            UserRepository userRepository,
             KeysetCursorCodec keysetCursorCodec,
             DateTimeProvider dateTimeProvider,
             JdbcTemplate jdbcTemplate) {
         this.tagRepository = tagRepository;
-        this.groupRepository = groupRepository;
+        this.groupAuthorizationService = groupAuthorizationService;
+        this.collaborationNotificationPort = collaborationNotificationPort;
+        this.userRepository = userRepository;
         this.keysetCursorCodec = keysetCursorCodec;
         this.dateTimeProvider = dateTimeProvider;
         this.jdbcTemplate = jdbcTemplate;
@@ -61,7 +70,10 @@ public class TagService {
             throw new BadRequestException("El límite de paginación debe estar entre 1 y 50");
         }
 
-        Group group = loadOwnedGroup(groupId, SecurityUtils.getCurrentUserId());
+        Group group =
+                groupAuthorizationService
+                        .requireMember(groupId, SecurityUtils.getCurrentUserId())
+                        .group();
         Pageable pageable = PageRequest.of(0, limit + 1);
         String trimmedQuery = query != null ? query.trim() : "";
 
@@ -106,7 +118,10 @@ public class TagService {
 
     @Transactional
     public TagCreationResult createOrReuseTag(Long groupId, CreateTagRequest request) {
-        Group group = loadOwnedGroup(groupId, SecurityUtils.getCurrentUserId());
+        Group group =
+                groupAuthorizationService
+                        .requireManagerOrCreator(groupId, SecurityUtils.getCurrentUserId())
+                        .group();
         Instant now = dateTimeProvider.now().truncatedTo(ChronoUnit.MICROS);
         TagResolution resolution = resolveOrCreateTag(group, request.name(), now);
         return new TagCreationResult(TagMapper.toResponse(resolution.tag()), resolution.created());
@@ -156,32 +171,54 @@ public class TagService {
     @Transactional
     public void deleteGroupTag(Long groupId, Long tagId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        loadOwnedGroup(groupId, userId);
+        GroupAccessContext ctx = groupAuthorizationService.requireManagerOrCreator(groupId, userId);
 
         Tag tag =
                 tagRepository
                         .findByIdWithGroupAndCreator(tagId)
                         .orElseThrow(() -> new ResourceNotFoundException("Etiqueta no encontrada"));
 
-        if (!tag.getGroup().getCreator().getId().equals(userId)) {
-            throw new AccessDeniedException("No tiene permisos para realizar esta acción");
-        }
         if (!tag.getGroup().getId().equals(groupId)) {
+            groupAuthorizationService.requireManagerOrCreator(tag.getGroup().getId(), userId);
             throw new ResourceNotFoundException("Etiqueta no encontrada");
         }
 
+        record AffectedTask(Long taskId, String title, Long assignedUserId) {}
+        List<AffectedTask> affectedTasks =
+                ctx.isShared()
+                        ? jdbcTemplate.query(
+                                """
+                                SELECT t.id, t.title, t.assigned_user_id
+                                FROM tasks t
+                                JOIN task_tags tt ON tt.task_id = t.id
+                                WHERE tt.tag_id = ? AND t.assigned_user_id IS NOT NULL
+                                  AND t.assigned_user_id <> ?
+                                """,
+                                (rs, i) ->
+                                        new AffectedTask(
+                                                rs.getLong("id"),
+                                                rs.getString("title"),
+                                                rs.getLong("assigned_user_id")),
+                                tagId,
+                                userId)
+                        : List.of();
+
         tagRepository.delete(tag);
         tagRepository.flush();
-    }
 
-    private Group loadOwnedGroup(Long groupId, Long userId) {
-        Group group =
-                groupRepository
-                        .findById(groupId)
-                        .orElseThrow(() -> new ResourceNotFoundException("Grupo no encontrado"));
-        if (!group.getCreator().getId().equals(userId)) {
-            throw new AccessDeniedException("No tiene permisos para realizar esta acción");
+        if (!affectedTasks.isEmpty()) {
+            String actorName =
+                    userRepository.findById(userId).map(User::getDisplayName).orElse("Un miembro");
+            String groupName = ctx.group().getName();
+            for (AffectedTask affected : affectedTasks) {
+                collaborationNotificationPort.notifyTaskUpdated(
+                        affected.assignedUserId(),
+                        groupId,
+                        affected.taskId(),
+                        actorName,
+                        affected.title(),
+                        groupName);
+            }
         }
-        return group;
     }
 }

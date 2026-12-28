@@ -1,9 +1,12 @@
 package com.eyelesscode.task_by_task.task;
 
 import com.eyelesscode.task_by_task.group.Group;
-import com.eyelesscode.task_by_task.group.GroupRepository;
+import com.eyelesscode.task_by_task.group.GroupAccessContext;
+import com.eyelesscode.task_by_task.group.GroupAuthorizationService;
 import com.eyelesscode.task_by_task.shared.error.BadRequestException;
+import com.eyelesscode.task_by_task.shared.error.ResourceConflictException;
 import com.eyelesscode.task_by_task.shared.error.ResourceNotFoundException;
+import com.eyelesscode.task_by_task.shared.notification.CollaborationNotificationPort;
 import com.eyelesscode.task_by_task.shared.pagination.KeysetCursor;
 import com.eyelesscode.task_by_task.shared.pagination.KeysetCursorCodec;
 import com.eyelesscode.task_by_task.shared.pagination.KeysetPage;
@@ -37,7 +40,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -47,12 +49,15 @@ public class TaskService {
 
     private static final int MIN_PAGE_LIMIT = 1;
     private static final int MAX_PAGE_LIMIT = 50;
+    static final String SHARED_GROUP_MOVE_COPY_FORBIDDEN_MESSAGE =
+            "No se puede mover ni copiar tareas hacia o desde un grupo compartido.";
 
     private final TaskRepository taskRepository;
     private final TaskTagRepository taskTagRepository;
     private final SubtaskRepository subtaskRepository;
     private final TaskReminderRepository taskReminderRepository;
-    private final GroupRepository groupRepository;
+    private final GroupAuthorizationService groupAuthorizationService;
+    private final CollaborationNotificationPort collaborationNotificationPort;
     private final UserRepository userRepository;
     private final TagRepository tagRepository;
     private final TagService tagService;
@@ -65,7 +70,8 @@ public class TaskService {
             TaskTagRepository taskTagRepository,
             SubtaskRepository subtaskRepository,
             TaskReminderRepository taskReminderRepository,
-            GroupRepository groupRepository,
+            GroupAuthorizationService groupAuthorizationService,
+            CollaborationNotificationPort collaborationNotificationPort,
             UserRepository userRepository,
             TagRepository tagRepository,
             TagService tagService,
@@ -76,7 +82,8 @@ public class TaskService {
         this.taskTagRepository = taskTagRepository;
         this.subtaskRepository = subtaskRepository;
         this.taskReminderRepository = taskReminderRepository;
-        this.groupRepository = groupRepository;
+        this.groupAuthorizationService = groupAuthorizationService;
+        this.collaborationNotificationPort = collaborationNotificationPort;
         this.userRepository = userRepository;
         this.tagRepository = tagRepository;
         this.tagService = tagService;
@@ -88,7 +95,8 @@ public class TaskService {
     @Transactional
     public TaskResponse createTask(Long groupId, CreateTaskRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        Group group = loadOwnedGroup(groupId, userId);
+        GroupAccessContext ctx = groupAuthorizationService.requireManagerOrCreator(groupId, userId);
+        Group group = ctx.group();
 
         dateTimeProvider.validateDueDateAndTime(request.dueDate(), request.dueTime());
 
@@ -161,7 +169,8 @@ public class TaskService {
                                         .toList())
                         : List.of();
 
-        taskScheduleSyncService.syncDueAndReminders(savedTask, userZone, now);
+        ZoneId creatorZone = dateTimeProvider.parseZoneId(group.getCreator().getTimezone());
+        taskScheduleSyncService.syncForGroupContext(savedTask, ctx.isShared(), creatorZone, now);
 
         List<TagResponse> tagResponses =
                 resolvedTags.stream()
@@ -190,18 +199,16 @@ public class TaskService {
                 taskRepository
                         .findByIdWithGroupAndCreator(taskId)
                         .orElseThrow(() -> new ResourceNotFoundException("Tarea no encontrada"));
-        if (!task.getGroup().getCreator().getId().equals(userId)) {
-            throw new AccessDeniedException("No tiene permisos para realizar esta acción");
-        }
+        groupAuthorizationService.requireMember(task.getGroup().getId(), userId);
 
-        ZoneId userZone = dateTimeProvider.parseZoneId(task.getGroup().getCreator().getTimezone());
+        ZoneId viewerZone = loadUserZone(userId);
         Instant now = dateTimeProvider.now().truncatedTo(ChronoUnit.MICROS);
         List<TagResponse> tags =
                 taskTagRepository.findByTaskIdsOrderByTagNameAndId(List.of(task.getId())).stream()
                         .map(taskTag -> TagMapper.toResponse(taskTag.getTag()))
                         .toList();
 
-        return toHydratedResponse(task, tags, userZone, now);
+        return toHydratedResponse(task, tags, viewerZone, now);
     }
 
     @Transactional
@@ -213,11 +220,16 @@ public class TaskService {
                 taskRepository
                         .findByIdForUpdate(taskId)
                         .orElseThrow(() -> new ResourceNotFoundException("Tarea no encontrada"));
-        if (!task.getGroup().getCreator().getId().equals(userId)) {
-            throw new AccessDeniedException("No tiene permisos para realizar esta acción");
-        }
+        GroupAccessContext ctx =
+                groupAuthorizationService.requireManagerOrCreator(task.getGroup().getId(), userId);
 
-        ZoneId userZone = dateTimeProvider.parseZoneId(task.getGroup().getCreator().getTimezone());
+        User actor =
+                userRepository
+                        .findById(userId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado"));
+        ZoneId viewerZone = dateTimeProvider.parseZoneId(actor.getTimezone());
+        ZoneId creatorZone =
+                dateTimeProvider.parseZoneId(task.getGroup().getCreator().getTimezone());
         Instant now = dateTimeProvider.now().truncatedTo(ChronoUnit.MICROS);
 
         if (request.isEmptyPatch()) {
@@ -227,7 +239,7 @@ public class TaskService {
                             .stream()
                             .map(taskTag -> TagMapper.toResponse(taskTag.getTag()))
                             .toList();
-            return toHydratedResponse(task, existingTags, userZone, now);
+            return toHydratedResponse(task, existingTags, viewerZone, now);
         }
 
         LocalDate resultingDueDate;
@@ -245,14 +257,25 @@ public class TaskService {
         }
         dateTimeProvider.validateDueDateAndTime(resultingDueDate, resultingDueTime);
 
-        if (request.title().present()) {
+        boolean changed = false;
+        if (request.title().present()
+                && !Objects.equals(task.getTitle(), request.title().value())) {
             task.setTitle(request.title().value());
+            changed = true;
         }
-        if (request.description().present()) {
+        if (request.description().present()
+                && !Objects.equals(task.getDescription(), request.description().value())) {
             task.setDescription(request.description().value());
+            changed = true;
         }
-        task.setDueDate(resultingDueDate);
-        task.setDueTime(resultingDueTime);
+        boolean dueChanged =
+                !Objects.equals(task.getDueDate(), resultingDueDate)
+                        || !Objects.equals(task.getDueTime(), resultingDueTime);
+        if (dueChanged) {
+            task.setDueDate(resultingDueDate);
+            task.setDueTime(resultingDueTime);
+            changed = true;
+        }
 
         List<TagResponse> tagResponses;
         if (request.tags().present()) {
@@ -278,6 +301,7 @@ public class TaskService {
                             .toList();
             if (!toRemove.isEmpty()) {
                 taskTagRepository.deleteAllInBatch(toRemove);
+                changed = true;
             }
 
             List<TaskTag> toInsert =
@@ -287,6 +311,7 @@ public class TaskService {
                             .toList();
             if (!toInsert.isEmpty()) {
                 taskTagRepository.saveAll(toInsert);
+                changed = true;
             }
 
             tagResponses =
@@ -303,14 +328,28 @@ public class TaskService {
                             .toList();
         }
 
-        task.setUpdatedAt(now);
-        taskRepository.saveAndFlush(task);
-
-        if (request.dueDate().present() || request.dueTime().present()) {
-            taskScheduleSyncService.syncDueAndReminders(task, userZone, now);
+        if (changed) {
+            task.setUpdatedAt(now);
+            taskRepository.saveAndFlush(task);
         }
 
-        return toHydratedResponse(task, tagResponses, userZone, now);
+        if (dueChanged) {
+            taskScheduleSyncService.syncForGroupContext(task, ctx.isShared(), creatorZone, now);
+        }
+
+        if (changed
+                && task.getAssignedUser() != null
+                && !task.getAssignedUser().getId().equals(userId)) {
+            collaborationNotificationPort.notifyTaskUpdated(
+                    task.getAssignedUser().getId(),
+                    task.getGroup().getId(),
+                    task.getId(),
+                    actor.getDisplayName(),
+                    task.getTitle(),
+                    task.getGroup().getName());
+        }
+
+        return toHydratedResponse(task, tagResponses, viewerZone, now);
     }
 
     @Transactional
@@ -320,11 +359,15 @@ public class TaskService {
                 taskRepository
                         .findByIdForUpdate(taskId)
                         .orElseThrow(() -> new ResourceNotFoundException("Tarea no encontrada"));
-        if (!task.getGroup().getCreator().getId().equals(userId)) {
-            throw new AccessDeniedException("No tiene permisos para realizar esta acción");
-        }
+        GroupAccessContext ctx =
+                groupAuthorizationService.requireMember(task.getGroup().getId(), userId);
+        Long assignedUserId =
+                task.getAssignedUser() != null ? task.getAssignedUser().getId() : null;
+        groupAuthorizationService.requireTaskCompletionPermission(ctx, assignedUserId, userId);
 
-        ZoneId userZone = dateTimeProvider.parseZoneId(task.getGroup().getCreator().getTimezone());
+        ZoneId viewerZone = loadUserZone(userId);
+        ZoneId creatorZone =
+                dateTimeProvider.parseZoneId(task.getGroup().getCreator().getTimezone());
         Instant now = dateTimeProvider.now().truncatedTo(ChronoUnit.MICROS);
         boolean targetCompleted = request.completed();
 
@@ -337,7 +380,23 @@ public class TaskService {
             if (targetCompleted) {
                 taskScheduleSyncService.cancelAllJobsForTask(task.getId());
             } else {
-                taskScheduleSyncService.syncDueAndReminders(task, userZone, now);
+                taskScheduleSyncService.syncForGroupContext(task, ctx.isShared(), creatorZone, now);
+            }
+
+            if (assignedUserId != null && !assignedUserId.equals(userId)) {
+                String actorName =
+                        userRepository
+                                .findById(userId)
+                                .map(User::getDisplayName)
+                                .orElse("Un miembro");
+                collaborationNotificationPort.notifyTaskCompletionChanged(
+                        assignedUserId,
+                        task.getGroup().getId(),
+                        task.getId(),
+                        actorName,
+                        task.getTitle(),
+                        task.getGroup().getName(),
+                        targetCompleted);
             }
         }
 
@@ -346,7 +405,7 @@ public class TaskService {
                         .map(taskTag -> TagMapper.toResponse(taskTag.getTag()))
                         .toList();
 
-        return toHydratedResponse(task, tags, userZone, now);
+        return toHydratedResponse(task, tags, viewerZone, now);
     }
 
     @Transactional
@@ -356,13 +415,24 @@ public class TaskService {
                 taskRepository
                         .findByIdForUpdate(taskId)
                         .orElseThrow(() -> new ResourceNotFoundException("Tarea no encontrada"));
-        if (!task.getGroup().getCreator().getId().equals(userId)) {
-            throw new AccessDeniedException("No tiene permisos para realizar esta acción");
-        }
+        groupAuthorizationService.requireManagerOrCreator(task.getGroup().getId(), userId);
+
+        Long assignedUserId =
+                task.getAssignedUser() != null ? task.getAssignedUser().getId() : null;
+        Long groupId = task.getGroup().getId();
+        String groupName = task.getGroup().getName();
+        String taskTitle = task.getTitle();
 
         taskScheduleSyncService.cancelAllJobsForTask(task.getId());
         taskRepository.delete(task);
         taskRepository.flush();
+
+        if (assignedUserId != null && !assignedUserId.equals(userId)) {
+            String actorName =
+                    userRepository.findById(userId).map(User::getDisplayName).orElse("Un miembro");
+            collaborationNotificationPort.notifyTaskDeleted(
+                    assignedUserId, groupId, actorName, taskTitle, groupName);
+        }
     }
 
     @Transactional
@@ -372,17 +442,13 @@ public class TaskService {
                 taskRepository
                         .findByIdWithGroupAndCreator(taskId)
                         .orElseThrow(() -> new ResourceNotFoundException("Tarea no encontrada"));
-        if (!task.getGroup().getCreator().getId().equals(userId)) {
-            throw new AccessDeniedException("No tiene permisos para realizar esta acción");
-        }
+        groupAuthorizationService.requireManagerOrCreator(task.getGroup().getId(), userId);
 
         Tag tag =
                 tagRepository
                         .findByIdWithGroupAndCreator(tagId)
                         .orElseThrow(() -> new ResourceNotFoundException("Etiqueta no encontrada"));
-        if (!tag.getGroup().getCreator().getId().equals(userId)) {
-            throw new AccessDeniedException("No tiene permisos para realizar esta acción");
-        }
+        groupAuthorizationService.requireManagerOrCreator(tag.getGroup().getId(), userId);
 
         TaskTag taskTag = taskTagRepository.findById(new TaskTagId(taskId, tagId)).orElse(null);
         if (taskTag == null || !tag.getGroup().getId().equals(task.getGroup().getId())) {
@@ -391,6 +457,18 @@ public class TaskService {
 
         taskTagRepository.delete(taskTag);
         taskTagRepository.flush();
+
+        if (task.getAssignedUser() != null && !task.getAssignedUser().getId().equals(userId)) {
+            String actorName =
+                    userRepository.findById(userId).map(User::getDisplayName).orElse("Un miembro");
+            collaborationNotificationPort.notifyTaskUpdated(
+                    task.getAssignedUser().getId(),
+                    task.getGroup().getId(),
+                    task.getId(),
+                    actorName,
+                    task.getTitle(),
+                    task.getGroup().getName());
+        }
     }
 
     @Transactional
@@ -400,12 +478,17 @@ public class TaskService {
                 taskRepository
                         .findByIdForUpdate(taskId)
                         .orElseThrow(() -> new ResourceNotFoundException("Tarea no encontrada"));
-        if (!task.getGroup().getCreator().getId().equals(userId)) {
-            throw new AccessDeniedException("No tiene permisos para realizar esta acción");
+        GroupAccessContext sourceCtx =
+                groupAuthorizationService.requireManagerOrCreator(task.getGroup().getId(), userId);
+        GroupAccessContext targetCtx =
+                groupAuthorizationService.requireManagerOrCreator(request.targetGroupId(), userId);
+
+        if (sourceCtx.isShared() || targetCtx.isShared()) {
+            throw new ResourceConflictException(SHARED_GROUP_MOVE_COPY_FORBIDDEN_MESSAGE);
         }
 
-        Group targetGroup = loadOwnedGroup(request.targetGroupId(), userId);
-        ZoneId userZone = dateTimeProvider.parseZoneId(task.getGroup().getCreator().getTimezone());
+        Group targetGroup = targetCtx.group();
+        ZoneId viewerZone = loadUserZone(userId);
         Instant now = dateTimeProvider.now().truncatedTo(ChronoUnit.MICROS);
 
         List<TaskTag> sourceTaskTags =
@@ -416,7 +499,7 @@ public class TaskService {
                     sourceTaskTags.stream()
                             .map(taskTag -> TagMapper.toResponse(taskTag.getTag()))
                             .toList();
-            return toHydratedResponse(task, existingTags, userZone, now);
+            return toHydratedResponse(task, existingTags, viewerZone, now);
         }
 
         List<String> tagNames = sourceTaskTags.stream().map(tt -> tt.getTag().getName()).toList();
@@ -443,7 +526,7 @@ public class TaskService {
                         .sorted(Comparator.comparing(Tag::getName).thenComparing(Tag::getId))
                         .map(TagMapper::toResponse)
                         .toList();
-        return toHydratedResponse(task, tagResponses, userZone, now);
+        return toHydratedResponse(task, tagResponses, viewerZone, now);
     }
 
     @Transactional
@@ -453,12 +536,18 @@ public class TaskService {
                 taskRepository
                         .findByIdForUpdate(taskId)
                         .orElseThrow(() -> new ResourceNotFoundException("Tarea no encontrada"));
-        if (!sourceTask.getGroup().getCreator().getId().equals(userId)) {
-            throw new AccessDeniedException("No tiene permisos para realizar esta acción");
+        GroupAccessContext sourceCtx =
+                groupAuthorizationService.requireManagerOrCreator(
+                        sourceTask.getGroup().getId(), userId);
+        GroupAccessContext targetCtx =
+                groupAuthorizationService.requireManagerOrCreator(request.targetGroupId(), userId);
+
+        if (sourceCtx.isShared() || targetCtx.isShared()) {
+            throw new ResourceConflictException(SHARED_GROUP_MOVE_COPY_FORBIDDEN_MESSAGE);
         }
 
-        Group targetGroup = loadOwnedGroup(request.targetGroupId(), userId);
-        ZoneId userZone =
+        Group targetGroup = targetCtx.group();
+        ZoneId creatorZone =
                 dateTimeProvider.parseZoneId(sourceTask.getGroup().getCreator().getTimezone());
         Instant now = dateTimeProvider.now().truncatedTo(ChronoUnit.MICROS);
 
@@ -519,7 +608,7 @@ public class TaskService {
             }
         }
 
-        taskScheduleSyncService.syncDueAndReminders(savedCopy, userZone, now);
+        taskScheduleSyncService.syncDueAndReminders(savedCopy, creatorZone, now);
 
         List<TagResponse> tagResponses =
                 targetTags.stream()
@@ -529,14 +618,14 @@ public class TaskService {
         List<SubtaskResponse> subtaskResponses =
                 copiedSubtasks.stream().map(SubtaskMapper::toResponse).toList();
         List<ReminderResponse> reminderResponses =
-                toReminderResponses(savedCopy, copiedReminders, userZone);
+                toReminderResponses(savedCopy, copiedReminders, creatorZone);
         return TaskMapper.toResponse(
                 savedCopy,
                 tagResponses,
                 subtaskResponses,
                 reminderResponses,
                 dateTimeProvider,
-                userZone,
+                creatorZone,
                 now);
     }
 
@@ -551,14 +640,8 @@ public class TaskService {
                         ? List.of()
                         : groupIds.stream().filter(Objects::nonNull).distinct().toList();
         if (!distinctGroupIds.isEmpty()) {
-            List<Group> foundGroups = groupRepository.findAllByIdInWithCreator(distinctGroupIds);
-            if (foundGroups.size() != distinctGroupIds.size()) {
-                throw new ResourceNotFoundException("Grupo no encontrado");
-            }
-            for (Group group : foundGroups) {
-                if (!group.getCreator().getId().equals(userId)) {
-                    throw new AccessDeniedException("No tiene permisos para realizar esta acción");
-                }
+            for (Long groupId : distinctGroupIds) {
+                groupAuthorizationService.requireMember(groupId, userId);
             }
         }
 
@@ -570,7 +653,7 @@ public class TaskService {
             Long groupId, TaskStatusFilter status, String search, String cursor, int limit) {
         validateLimit(limit);
         Long userId = SecurityUtils.getCurrentUserId();
-        loadOwnedGroup(groupId, userId);
+        groupAuthorizationService.requireMember(groupId, userId);
 
         return executeTaskListing(userId, List.of(groupId), status, search, cursor, limit);
     }
@@ -691,15 +774,12 @@ public class TaskService {
         }
     }
 
-    private Group loadOwnedGroup(Long groupId, Long userId) {
-        Group group =
-                groupRepository
-                        .findById(groupId)
-                        .orElseThrow(() -> new ResourceNotFoundException("Grupo no encontrado"));
-        if (!group.getCreator().getId().equals(userId)) {
-            throw new AccessDeniedException("No tiene permisos para realizar esta acción");
-        }
-        return group;
+    private ZoneId loadUserZone(Long userId) {
+        User user =
+                userRepository
+                        .findById(userId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado"));
+        return dateTimeProvider.parseZoneId(user.getTimezone());
     }
 
     private TaskResponse toHydratedResponse(

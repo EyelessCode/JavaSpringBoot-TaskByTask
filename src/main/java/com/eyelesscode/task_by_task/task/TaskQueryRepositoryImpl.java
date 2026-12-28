@@ -30,8 +30,9 @@ public class TaskQueryRepositoryImpl implements TaskQueryRepository {
             int limit) {
         StringBuilder jpql =
                 new StringBuilder(
-                        "SELECT t FROM Task t JOIN FETCH t.group g WHERE g.creator.id ="
-                                + " :creatorId ");
+                        "SELECT t FROM Task t JOIN FETCH t.group g WHERE EXISTS ("
+                                + "SELECT 1 FROM GroupMembership m WHERE m.group = g AND m.user.id"
+                                + " = :memberUserId) ");
 
         if (groupIds != null && !groupIds.isEmpty()) {
             jpql.append("AND g.id IN :groupIds ");
@@ -62,7 +63,7 @@ public class TaskQueryRepositoryImpl implements TaskQueryRepository {
                         + " t.createdAt ASC, t.id ASC");
 
         TypedQuery<Task> query = entityManager.createQuery(jpql.toString(), Task.class);
-        query.setParameter("creatorId", creatorId);
+        query.setParameter("memberUserId", creatorId);
 
         if (groupIds != null && !groupIds.isEmpty()) {
             query.setParameter("groupIds", groupIds);
