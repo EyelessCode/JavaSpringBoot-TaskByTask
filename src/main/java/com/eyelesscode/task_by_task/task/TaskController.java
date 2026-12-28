@@ -5,6 +5,7 @@ import com.eyelesscode.task_by_task.shared.pagination.KeysetPage;
 import com.eyelesscode.task_by_task.task.dto.CreateTaskRequest;
 import com.eyelesscode.task_by_task.task.dto.TaskResponse;
 import com.eyelesscode.task_by_task.task.dto.TaskTargetGroupRequest;
+import com.eyelesscode.task_by_task.task.dto.UpdateTaskAssigneeRequest;
 import com.eyelesscode.task_by_task.task.dto.UpdateTaskCompletionRequest;
 import com.eyelesscode.task_by_task.task.dto.UpdateTaskRequest;
 import io.swagger.v3.oas.annotations.Operation;
@@ -35,9 +36,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class TaskController {
 
     private final TaskService taskService;
+    private final TaskAssigneeService taskAssigneeService;
 
-    public TaskController(TaskService taskService) {
+    public TaskController(TaskService taskService, TaskAssigneeService taskAssigneeService) {
         this.taskService = taskService;
+        this.taskAssigneeService = taskAssigneeService;
     }
 
     @PostMapping("/groups/{groupId}/tasks")
@@ -103,6 +106,35 @@ public class TaskController {
                     Long taskId,
             @RequestBody UpdateTaskRequest request) {
         return ResponseEntity.ok(taskService.updateTask(taskId, request));
+    }
+
+    @PatchMapping("/tasks/{taskId}/assignee")
+    @Operation(
+            summary = "Asignar, reasignar o desasignar una tarea en un grupo compartido",
+            description =
+                    "Solo CREATOR o MANAGER en grupos compartidos. Omitir `assignedUserId` (`{}`)"
+                            + " responde 400; enviar `{\"assignedUserId\": null}` desasigna la"
+                            + " tarea y cancela sus avisos.")
+    @ApiResponses({
+        @ApiResponse(responseCode = "200", description = "Asignación actualizada correctamente"),
+        @ApiResponse(
+                responseCode = "400",
+                description = "Campo faltante, JSON inválido o usuario no miembro del grupo"),
+        @ApiResponse(responseCode = "401", description = "Usuario no autenticado"),
+        @ApiResponse(
+                responseCode = "403",
+                description = "Token CSRF inválido o rol insuficiente (solo CREATOR/MANAGER)"),
+        @ApiResponse(responseCode = "404", description = "Tarea no encontrada"),
+        @ApiResponse(
+                responseCode = "409",
+                description = "No se pueden asignar tareas en un grupo individual"),
+        @ApiResponse(responseCode = "415", description = "Tipo de medio no soportado")
+    })
+    public ResponseEntity<TaskResponse> updateTaskAssignee(
+            @Parameter(description = "Identificador de la tarea", example = "42") @PathVariable
+                    Long taskId,
+            @RequestBody UpdateTaskAssigneeRequest request) {
+        return ResponseEntity.ok(taskAssigneeService.updateAssignee(taskId, request));
     }
 
     @PatchMapping("/tasks/{taskId}/completion")

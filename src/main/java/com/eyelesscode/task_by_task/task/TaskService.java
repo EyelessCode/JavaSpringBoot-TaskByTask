@@ -3,6 +3,7 @@ package com.eyelesscode.task_by_task.task;
 import com.eyelesscode.task_by_task.group.Group;
 import com.eyelesscode.task_by_task.group.GroupAccessContext;
 import com.eyelesscode.task_by_task.group.GroupAuthorizationService;
+import com.eyelesscode.task_by_task.group.GroupMembershipRepository;
 import com.eyelesscode.task_by_task.shared.error.BadRequestException;
 import com.eyelesscode.task_by_task.shared.error.ResourceConflictException;
 import com.eyelesscode.task_by_task.shared.error.ResourceNotFoundException;
@@ -57,6 +58,7 @@ public class TaskService {
     private final SubtaskRepository subtaskRepository;
     private final TaskReminderRepository taskReminderRepository;
     private final GroupAuthorizationService groupAuthorizationService;
+    private final GroupMembershipRepository groupMembershipRepository;
     private final CollaborationNotificationPort collaborationNotificationPort;
     private final UserRepository userRepository;
     private final TagRepository tagRepository;
@@ -71,6 +73,7 @@ public class TaskService {
             SubtaskRepository subtaskRepository,
             TaskReminderRepository taskReminderRepository,
             GroupAuthorizationService groupAuthorizationService,
+            GroupMembershipRepository groupMembershipRepository,
             CollaborationNotificationPort collaborationNotificationPort,
             UserRepository userRepository,
             TagRepository tagRepository,
@@ -83,6 +86,7 @@ public class TaskService {
         this.subtaskRepository = subtaskRepository;
         this.taskReminderRepository = taskReminderRepository;
         this.groupAuthorizationService = groupAuthorizationService;
+        this.groupMembershipRepository = groupMembershipRepository;
         this.collaborationNotificationPort = collaborationNotificationPort;
         this.userRepository = userRepository;
         this.tagRepository = tagRepository;
@@ -95,10 +99,31 @@ public class TaskService {
     @Transactional
     public TaskResponse createTask(Long groupId, CreateTaskRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        GroupAccessContext ctx = groupAuthorizationService.requireManagerOrCreator(groupId, userId);
+        GroupAccessContext ctx =
+                request.assignedUserId() != null
+                        ? groupAuthorizationService.requireManagerOrCreatorForUpdate(
+                                groupId, userId)
+                        : groupAuthorizationService.requireManagerOrCreator(groupId, userId);
         Group group = ctx.group();
 
         dateTimeProvider.validateDueDateAndTime(request.dueDate(), request.dueTime());
+
+        User assignee = null;
+        if (request.assignedUserId() != null) {
+            if (!ctx.isShared()) {
+                throw new ResourceConflictException(
+                        TaskAssigneeService.INDIVIDUAL_GROUP_ASSIGN_FORBIDDEN_MESSAGE);
+            }
+            assignee =
+                    groupMembershipRepository
+                            .findByGroupIdAndUserId(groupId, request.assignedUserId())
+                            .orElseThrow(
+                                    () ->
+                                            new BadRequestException(
+                                                    TaskAssigneeService
+                                                            .ASSIGNEE_NOT_MEMBER_MESSAGE))
+                            .getUser();
+        }
 
         User user =
                 userRepository
@@ -128,7 +153,7 @@ public class TaskService {
         Task task =
                 new Task(
                         group,
-                        null,
+                        assignee,
                         request.title(),
                         request.description(),
                         false,
@@ -171,6 +196,16 @@ public class TaskService {
 
         ZoneId creatorZone = dateTimeProvider.parseZoneId(group.getCreator().getTimezone());
         taskScheduleSyncService.syncForGroupContext(savedTask, ctx.isShared(), creatorZone, now);
+
+        if (assignee != null && !assignee.getId().equals(userId)) {
+            collaborationNotificationPort.notifyTaskAssigned(
+                    assignee.getId(),
+                    groupId,
+                    savedTask.getId(),
+                    user.getDisplayName(),
+                    savedTask.getTitle(),
+                    group.getName());
+        }
 
         List<TagResponse> tagResponses =
                 resolvedTags.stream()

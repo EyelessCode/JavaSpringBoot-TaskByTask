@@ -82,7 +82,25 @@ public record CreateTaskRequest(
                                         + " (requiere dueDate y dueTime)",
                         nullable = true)
                 List<@NotNull(message = "El recordatorio no puede ser nulo") ReminderOffset>
-                        reminders) {
+                        reminders,
+        @Schema(
+                        description =
+                                "Identificador opcional del miembro asignado (solo grupos"
+                                        + " compartidos)",
+                        example = "10",
+                        nullable = true)
+                Long assignedUserId) {
+
+    public CreateTaskRequest(
+            String title,
+            String description,
+            LocalDate dueDate,
+            LocalTime dueTime,
+            List<String> tags,
+            List<String> subtasks,
+            List<ReminderOffset> reminders) {
+        this(title, description, dueDate, dueTime, tags, subtasks, reminders, null);
+    }
 
     public CreateTaskRequest {
         if (title != null) {

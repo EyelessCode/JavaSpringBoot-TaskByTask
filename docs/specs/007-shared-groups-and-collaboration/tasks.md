@@ -133,7 +133,7 @@
     - Crear `SharedGroupPermissionsIntegrationTest` verificando toda la matriz `CREATOR`/`MANAGER`/`VISITOR`/no-miembro, `EC-06`, `EC-11`, `EC-12` y `COL-REQ-02`.
   - **Criterio de finalización (Done when):** `./mvnw spotless:check compile test-compile` y `./mvnw test -Dtest=SharedGroupPermissionsIntegrationTest,Task*IntegrationTest,SubtaskLifecycleIntegrationTest,TagEndpointsIntegrationTest` pasan al 100%.
 
-- [ ] **T7: Asignación de tareas (`PATCH /api/v1/tasks/{taskId}/assignee`, `POST /groups/{id}/tasks`) y `TaskNotificationRecipientResolver` (`RF-19`, `RNF-20`)**
+- [x] **T7: Asignación de tareas (`PATCH /api/v1/tasks/{taskId}/assignee`, `POST /groups/{id}/tasks`) y `TaskNotificationRecipientResolver` (`RF-19`, `RNF-20`)**
   - **Requisitos cubiertos:** `ASN-REQ-01`, `ASN-REQ-02`, `ASN-REQ-03`, `ASN-REQ-04`, `ASN-REQ-05`, `COL-REQ-05`, `COL-REQ-06`, `COL-REQ-07`, `COL-REQ-08`, `EC-07`, `EC-08`, `EC-09`.
   - **Archivos a crear/modificar:**
     - `src/main/java/com/eyelesscode/task_by_task/task/dto/CreateTaskRequest.java`
