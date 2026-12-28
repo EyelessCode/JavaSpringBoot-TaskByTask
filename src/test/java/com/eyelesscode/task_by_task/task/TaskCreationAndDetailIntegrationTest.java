@@ -364,7 +364,6 @@ class TaskCreationAndDetailIntegrationTest extends AbstractIntegrationTest {
                 {
                   "id": 99999,
                   "groupId": 99999,
-                  "assignedUserId": 99999,
                   "completed": true,
                   "completedAt": "2020-01-01T00:00:00Z",
                   "overdue": true,

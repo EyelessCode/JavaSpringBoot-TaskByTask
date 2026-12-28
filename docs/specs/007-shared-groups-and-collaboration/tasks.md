@@ -1,7 +1,7 @@
 # Lista de Tareas: 007-shared-groups-and-collaboration (Grupos Compartidos, Roles, Invitaciones, Asignación y Notificaciones Colaborativas)
 
 **Fase:** 007-shared-groups-and-collaboration  
-**Estado:** approved  
+**Estado:** completed  
 **Fecha:** 2026-12-28  
 **Autor:** SDD Planner Agent  
 **Referencias:**
@@ -179,7 +179,7 @@
     - Actualizar `OpenApiContractIntegrationTest` verificando versión `"1.2.0"`, las 9 nuevas rutas (`/members`, `/members/{userId}/role`, `/members/{userId}`, `/members/me`, `/groups/{groupId}/invitations`, `/invitations`, `/accept`, `/reject`, `/tasks/{taskId}/assignee`), `UpdateTaskAssigneePatchRequest`, `403` en los nuevos `GET`, `ProblemDetailResponse` en todos los `4xx`/`5xx`, y prohibición vigente de conceptos aún fuera de alcance (`recurring`, `priority`, `comment`, `oauth`, etc.).
   - **Criterio de finalización (Done when):** `./mvnw spotless:check compile test-compile` y `./mvnw test -Dtest=OpenApiContractIntegrationTest,ProdProfileIntegrationTest` pasan al 100%.
 
-- [ ] **T10: Verificación integral, formato Spotless, regresión completa del proyecto y cierre documental**
+- [x] **T10: Verificación integral, formato Spotless, regresión completa del proyecto y cierre documental**
   - **Requisitos cubiertos:** Todos (`SHG-REQ-01`..`07`, `ROL-REQ-01`..`06`, `INV-REQ-01`..`07`, `ASN-REQ-01`..`05`, `COL-REQ-01`..`08`, `EC-01`..`13`), Constitución Principios 1 a 6.
   - **Archivos a modificar/verificar:**
     - `docs/specs/007-shared-groups-and-collaboration/plan.md` (`**Estado:** completed`)
