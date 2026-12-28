@@ -186,6 +186,21 @@ class TaskScheduleSyncServiceTest {
     }
 
     @Test
+    @DisplayName(
+            "REM-REQ-10: tarea completada sin fecha u hora cancela jobs y depura task_reminders")
+    void shouldPurgeRemindersWhenCompletedTaskLacksDueDateOrDueTime() {
+        service.syncDueAndReminders(task(true, null, null), ZONE, NOW);
+        verify(taskDueSchedulePort).cancel(TASK_ID);
+        verify(taskReminderSchedulePort).cancelAllForTask(TASK_ID);
+        verify(taskReminderRepository).deleteByTaskId(TASK_ID);
+
+        service.syncDueAndReminders(task(true, LocalDate.of(2027, 3, 11), null), ZONE, NOW);
+        verify(taskDueSchedulePort, org.mockito.Mockito.times(2)).cancel(TASK_ID);
+        verify(taskReminderSchedulePort, org.mockito.Mockito.times(2)).cancelAllForTask(TASK_ID);
+        verify(taskReminderRepository, org.mockito.Mockito.times(2)).deleteByTaskId(TASK_ID);
+    }
+
+    @Test
     @DisplayName("cancelAllJobsForTask cancela vencimiento y todos los recordatorios")
     void shouldCancelAllJobsForTask() {
         service.cancelAllJobsForTask(TASK_ID);

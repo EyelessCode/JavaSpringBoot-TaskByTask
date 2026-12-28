@@ -663,5 +663,17 @@ class SubtaskLifecycleIntegrationTest extends AbstractIntegrationTest {
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"completed\": true}"))
                 .andExpect(status().isNotFound());
+
+        // SRM-REQ-03: owner's taskId + other user's subtaskId -> 403 Forbidden
+        JsonNode otherTask =
+                createTask(other, "{\"title\": \"Other T\", \"subtasks\": [\"Other S\"]}");
+        Long otherSubId = otherTask.get("subtasks").get(0).get("id").asLong();
+        mockMvc.perform(
+                        patch("/api/v1/tasks/" + taskId1 + "/subtasks/" + otherSubId)
+                                .cookie(owner.sessionCookie())
+                                .with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"title\": \"Cruzada ajena\"}"))
+                .andExpect(status().isForbidden());
     }
 }

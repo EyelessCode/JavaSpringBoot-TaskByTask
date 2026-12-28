@@ -541,4 +541,122 @@ class TaskReminderIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Solicitud inválida"));
     }
+
+    @Test
+    @DisplayName(
+            "REM-REQ-10/02: PATCH quitando dueTime/dueDate en tarea completada depura"
+                    + " task_reminders y no los resucita; POST/PUT en completada no programa hasta"
+                    + " reabrir (REM-REQ-07/08/11)")
+    void shouldPurgeRemindersOnCompletedTaskWhenClearingDueAndDeferSchedulingUntilUncompleted()
+            throws Exception {
+        AuthenticatedUser user =
+                registerAndGetSession("rem-comp@example.com", "remcomp", "America/Bogota");
+
+        JsonNode created =
+                createTask(
+                        user,
+                        """
+                        {
+                          "title": "Completada con recordatorios",
+                          "dueDate": "2027-01-12",
+                          "dueTime": "18:00:00",
+                          "reminders": ["MINUTES_15", "DAYS_1"]
+                        }
+                        """);
+        Long taskId = created.get("id").asLong();
+
+        // Complete task -> preserves DB rows, cancels jobs
+        mockMvc.perform(
+                        patch("/api/v1/tasks/" + taskId + "/completion")
+                                .cookie(user.sessionCookie())
+                                .with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"completed\": true}"))
+                .andExpect(status().isOk());
+        assertThat(countReminderJob(taskId, "MINUTES_15")).isZero();
+        assertThat(countReminderJob(taskId, "DAYS_1")).isZero();
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT COUNT(*) FROM task_reminders WHERE task_id = ?",
+                                Integer.class,
+                                taskId))
+                .isEqualTo(2);
+
+        // POST/PUT while completed persist rows without scheduling jobs
+        mockMvc.perform(
+                        post("/api/v1/tasks/" + taskId + "/reminders")
+                                .cookie(user.sessionCookie())
+                                .with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"offset\": \"HOURS_1\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.offset").value("HOURS_1"));
+        assertThat(countReminderJob(taskId, "HOURS_1")).isZero();
+
+        mockMvc.perform(
+                        put("/api/v1/tasks/" + taskId + "/reminders")
+                                .cookie(user.sessionCookie())
+                                .with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"offsets\": [\"MINUTES_30\", \"HOURS_6\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+        assertThat(countReminderJob(taskId, "MINUTES_30")).isZero();
+        assertThat(countReminderJob(taskId, "HOURS_6")).isZero();
+
+        // Reopen -> schedules both future reminders
+        mockMvc.perform(
+                        patch("/api/v1/tasks/" + taskId + "/completion")
+                                .cookie(user.sessionCookie())
+                                .with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"completed\": false}"))
+                .andExpect(status().isOk());
+        assertThat(countReminderJob(taskId, "MINUTES_30")).isEqualTo(1);
+        assertThat(countReminderJob(taskId, "HOURS_6")).isEqualTo(1);
+
+        // Complete again and clear dueTime -> MUST purge task_reminders in DB
+        mockMvc.perform(
+                        patch("/api/v1/tasks/" + taskId + "/completion")
+                                .cookie(user.sessionCookie())
+                                .with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"completed\": true}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(
+                        patch("/api/v1/tasks/" + taskId)
+                                .cookie(user.sessionCookie())
+                                .with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"dueTime\": null}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reminders").isEmpty());
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT COUNT(*) FROM task_reminders WHERE task_id = ?",
+                                Integer.class,
+                                taskId))
+                .isZero();
+
+        // Restore dueDate+dueTime and reopen -> old reminders must NOT resurrect
+        mockMvc.perform(
+                        patch("/api/v1/tasks/" + taskId)
+                                .cookie(user.sessionCookie())
+                                .with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"dueDate\": \"2027-01-12\", \"dueTime\": \"18:00:00\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reminders").isEmpty());
+        mockMvc.perform(
+                        patch("/api/v1/tasks/" + taskId + "/completion")
+                                .cookie(user.sessionCookie())
+                                .with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"completed\": false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reminders").isEmpty());
+        assertThat(countReminderJob(taskId, "MINUTES_30")).isZero();
+        assertThat(countReminderJob(taskId, "HOURS_6")).isZero();
+    }
 }

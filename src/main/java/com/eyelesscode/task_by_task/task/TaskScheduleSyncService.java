@@ -63,13 +63,13 @@ public class TaskScheduleSyncService {
 
     private void syncReminders(Task task, ZoneId userZone, Instant now) {
         Long taskId = task.getId();
-        if (task.isCompleted()) {
-            taskReminderSchedulePort.cancelAllForTask(taskId);
-            return;
-        }
         if (task.getDueDate() == null || task.getDueTime() == null) {
             taskReminderSchedulePort.cancelAllForTask(taskId);
             taskReminderRepository.deleteByTaskId(taskId);
+            return;
+        }
+        if (task.isCompleted()) {
+            taskReminderSchedulePort.cancelAllForTask(taskId);
             return;
         }
         for (TaskReminder reminder : taskReminderRepository.findByTaskId(taskId)) {
