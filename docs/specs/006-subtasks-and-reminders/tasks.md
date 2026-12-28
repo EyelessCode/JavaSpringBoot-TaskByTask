@@ -1,7 +1,7 @@
 # Lista de Tareas: 006-subtasks-and-reminders (Subtareas y Recordatorios Previos)
 
 **Fase:** 006-subtasks-and-reminders  
-**Estado:** approved  
+**Estado:** completed  
 **Fecha:** 2026-12-28  
 **Autor:** SDD Planner Agent  
 **Referencias:**
@@ -143,7 +143,7 @@
     - Actualizar `OpenApiContractIntegrationTest` para verificar versión `"1.1.0"`, presencia de las 5 nuevas rutas de subtareas y recordatorios, documentación de `403` por ownership en `GET /api/v1/tasks/{taskId}/subtasks` y `GET /api/v1/tasks/{taskId}/reminders`, y permanencia de prohibición de conceptos aún fuera de alcance (`invitation`, `member`, `shared`, `recurring`, `priority`, etc.).
   - **Criterio de finalización (Done when):** `./mvnw spotless:check compile test-compile` y `./mvnw test -Dtest=OpenApiContractIntegrationTest,ProdProfileIntegrationTest` pasan al 100%.
 
-- [ ] **T8: Verificación integral, formato Spotless, regresión completa del proyecto y cierre documental**
+- [x] **T8: Verificación integral, formato Spotless, regresión completa del proyecto y cierre documental**
   - **Requisitos cubiertos:** Todos (`SUB-REQ-01`..`15`, `REM-REQ-01`..`20`, `SRM-REQ-01`..`05`, `EC-01`..`13`), Constitución Principios 1 a 6.
   - **Archivos a modificar/verificar:**
     - `docs/specs/006-subtasks-and-reminders/plan.md` (`**Estado:** completed`)

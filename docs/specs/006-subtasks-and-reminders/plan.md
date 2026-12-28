@@ -1,7 +1,7 @@
 # Plan Técnico de Implementación: 006-subtasks-and-reminders (Subtareas y Recordatorios Previos)
 
 **Fase:** 006-subtasks-and-reminders  
-**Estado:** approved  
+**Estado:** completed  
 **Fecha:** 2026-12-28  
 **Autor:** SDD Planner Agent  
 **Referencias:**
