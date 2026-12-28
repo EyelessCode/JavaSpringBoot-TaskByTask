@@ -42,11 +42,20 @@ public record TaskResponse(
                 LocalTime dueTime,
         @Schema(description = "Etiquetas asociadas a la tarea ordenadas alfabéticamente")
                 List<TagResponse> tags,
+        @Schema(description = "Subtareas de la tarea ordenadas por fecha de creación e id")
+                List<SubtaskResponse> subtasks,
+        @Schema(
+                        description =
+                                "Recordatorios previos configurados ordenados de menor a mayor"
+                                        + " antelación")
+                List<ReminderResponse> reminders,
         @Schema(description = "Instante UTC de creación de la tarea") Instant createdAt,
         @Schema(description = "Instante UTC de última actualización de la tarea")
                 Instant updatedAt) {
 
     public TaskResponse {
         tags = tags != null ? List.copyOf(tags) : List.of();
+        subtasks = subtasks != null ? List.copyOf(subtasks) : List.of();
+        reminders = reminders != null ? List.copyOf(reminders) : List.of();
     }
 }

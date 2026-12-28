@@ -53,7 +53,7 @@
     - Escribir pruebas unitarias en `TaskScheduleSyncServiceTest` y ampliar `GroupRenameAndDeleteIntegrationTest` y `UserAccountDeletionIntegrationTest` para verificar `EC-12`.
   - **Criterio de finalización (Done when):** `./mvnw spotless:check compile test-compile` y `./mvnw test -Dtest=TaskScheduleSyncServiceTest,GroupRenameAndDeleteIntegrationTest,UserAccountDeletionIntegrationTest` pasan al 100%.
 
-- [ ] **T3: Evolución aditiva de `TaskResponse`/`CreateTaskRequest`, hidratación batch sin N+1 y hooks de ciclo de vida en `TaskService`**
+- [x] **T3: Evolución aditiva de `TaskResponse`/`CreateTaskRequest`, hidratación batch sin N+1 y hooks de ciclo de vida en `TaskService`**
   - **Requisitos cubiertos:** `SUB-REQ-01`, `SUB-REQ-03`, `SUB-REQ-04`, `SUB-REQ-13`, `SUB-REQ-14`, `SUB-REQ-15`, `REM-REQ-03`, `REM-REQ-04`, `REM-REQ-05`, `REM-REQ-10`, `REM-REQ-11`, `REM-REQ-12`, `REM-REQ-13`, `SRM-REQ-04`, `SRM-REQ-05`, `EC-04`, `EC-06`, `EC-07`, `EC-08`, `EC-11`, `RNF-04`.
   - **Archivos a crear/modificar:**
     - `src/main/java/com/eyelesscode/task_by_task/task/dto/SubtaskResponse.java`

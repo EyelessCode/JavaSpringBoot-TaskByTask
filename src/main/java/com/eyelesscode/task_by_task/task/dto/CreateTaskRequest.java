@@ -1,9 +1,12 @@
 package com.eyelesscode.task_by_task.task.dto;
 
 import com.eyelesscode.task_by_task.tag.TagNameRules;
+import com.eyelesscode.task_by_task.task.ReminderOffset;
+import com.eyelesscode.task_by_task.task.SubtaskTitleRules;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
@@ -58,7 +61,28 @@ public record CreateTaskRequest(
                                         regexp = TagNameRules.NO_DELIMITERS_REGEX,
                                         message = TagNameRules.DELIMITERS_MESSAGE)
                                 String>
-                        tags) {
+                        tags,
+        @Schema(
+                        description =
+                                "Lista opcional de títulos de subtareas (máx. 25, 1 a 50"
+                                        + " caracteres c/u)",
+                        nullable = true)
+                @Size(
+                        max = SubtaskTitleRules.MAX_SUBTASKS_PER_TASK,
+                        message = SubtaskTitleRules.MAX_COUNT_MESSAGE)
+                List<
+                                @NotBlank(message = SubtaskTitleRules.REQUIRED_MESSAGE) @Size(
+                                        max = SubtaskTitleRules.MAX_LENGTH,
+                                        message = SubtaskTitleRules.LENGTH_MESSAGE)
+                                String>
+                        subtasks,
+        @Schema(
+                        description =
+                                "Lista opcional de antelaciones de recordatorio previas"
+                                        + " (requiere dueDate y dueTime)",
+                        nullable = true)
+                List<@NotNull(message = "El recordatorio no puede ser nulo") ReminderOffset>
+                        reminders) {
 
     public CreateTaskRequest {
         if (title != null) {
@@ -70,6 +94,9 @@ public record CreateTaskRequest(
         }
         if (tags != null) {
             tags = tags.stream().map(t -> t != null ? t.trim() : null).toList();
+        }
+        if (subtasks != null) {
+            subtasks = subtasks.stream().map(s -> s != null ? s.trim() : null).toList();
         }
     }
 }

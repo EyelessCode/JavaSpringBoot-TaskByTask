@@ -16,6 +16,8 @@ import com.eyelesscode.task_by_task.tag.TagRepository;
 import com.eyelesscode.task_by_task.tag.TagService;
 import com.eyelesscode.task_by_task.tag.dto.TagResponse;
 import com.eyelesscode.task_by_task.task.dto.CreateTaskRequest;
+import com.eyelesscode.task_by_task.task.dto.ReminderResponse;
+import com.eyelesscode.task_by_task.task.dto.SubtaskResponse;
 import com.eyelesscode.task_by_task.task.dto.TaskPatchValidator;
 import com.eyelesscode.task_by_task.task.dto.TaskResponse;
 import com.eyelesscode.task_by_task.task.dto.TaskTargetGroupRequest;
@@ -29,10 +31,10 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.security.access.AccessDeniedException;
@@ -48,31 +50,37 @@ public class TaskService {
 
     private final TaskRepository taskRepository;
     private final TaskTagRepository taskTagRepository;
+    private final SubtaskRepository subtaskRepository;
+    private final TaskReminderRepository taskReminderRepository;
     private final GroupRepository groupRepository;
     private final UserRepository userRepository;
     private final TagRepository tagRepository;
     private final TagService tagService;
-    private final TaskDueSchedulePort taskDueSchedulePort;
+    private final TaskScheduleSyncService taskScheduleSyncService;
     private final DateTimeProvider dateTimeProvider;
     private final KeysetCursorCodec keysetCursorCodec;
 
     public TaskService(
             TaskRepository taskRepository,
             TaskTagRepository taskTagRepository,
+            SubtaskRepository subtaskRepository,
+            TaskReminderRepository taskReminderRepository,
             GroupRepository groupRepository,
             UserRepository userRepository,
             TagRepository tagRepository,
             TagService tagService,
-            TaskDueSchedulePort taskDueSchedulePort,
+            TaskScheduleSyncService taskScheduleSyncService,
             DateTimeProvider dateTimeProvider,
             KeysetCursorCodec keysetCursorCodec) {
         this.taskRepository = taskRepository;
         this.taskTagRepository = taskTagRepository;
+        this.subtaskRepository = subtaskRepository;
+        this.taskReminderRepository = taskReminderRepository;
         this.groupRepository = groupRepository;
         this.userRepository = userRepository;
         this.tagRepository = tagRepository;
         this.tagService = tagService;
-        this.taskDueSchedulePort = taskDueSchedulePort;
+        this.taskScheduleSyncService = taskScheduleSyncService;
         this.dateTimeProvider = dateTimeProvider;
         this.keysetCursorCodec = keysetCursorCodec;
     }
@@ -90,6 +98,24 @@ public class TaskService {
                         .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado"));
         ZoneId userZone = dateTimeProvider.parseZoneId(user.getTimezone());
         Instant now = dateTimeProvider.now().truncatedTo(ChronoUnit.MICROS);
+
+        List<ReminderOffset> deduplicatedOffsets = deduplicateAndSortOffsets(request.reminders());
+        if (!deduplicatedOffsets.isEmpty()) {
+            if (request.dueDate() == null || request.dueTime() == null) {
+                throw new BadRequestException(
+                        "Los recordatorios previos requieren que la tarea tenga fecha y hora de"
+                                + " vencimiento.");
+            }
+            for (ReminderOffset offset : deduplicatedOffsets) {
+                Instant triggerAt =
+                        offset.calculateTriggerInstant(
+                                request.dueDate(), request.dueTime(), userZone);
+                if (!triggerAt.isAfter(now)) {
+                    throw new BadRequestException(
+                            "No se puede configurar un recordatorio cuya hora de disparo ya pasó.");
+                }
+            }
+        }
 
         Task task =
                 new Task(
@@ -116,15 +142,45 @@ public class TaskService {
             taskTagRepository.saveAll(taskTags);
         }
 
-        syncDueSchedule(savedTask, userZone, now);
+        List<Subtask> savedSubtasks =
+                request.subtasks() != null && !request.subtasks().isEmpty()
+                        ? subtaskRepository.saveAll(
+                                request.subtasks().stream()
+                                        .map(
+                                                title ->
+                                                        new Subtask(
+                                                                savedTask, title, false, now, now))
+                                        .toList())
+                        : List.of();
+
+        List<TaskReminder> savedReminders =
+                !deduplicatedOffsets.isEmpty()
+                        ? taskReminderRepository.saveAll(
+                                deduplicatedOffsets.stream()
+                                        .map(offset -> new TaskReminder(savedTask, offset, now))
+                                        .toList())
+                        : List.of();
+
+        taskScheduleSyncService.syncDueAndReminders(savedTask, userZone, now);
 
         List<TagResponse> tagResponses =
                 resolvedTags.stream()
                         .sorted(Comparator.comparing(Tag::getName).thenComparing(Tag::getId))
                         .map(TagMapper::toResponse)
                         .toList();
+        List<SubtaskResponse> subtaskResponses =
+                savedSubtasks.stream().map(SubtaskMapper::toResponse).toList();
+        List<ReminderResponse> reminderResponses =
+                toReminderResponses(savedTask, savedReminders, userZone);
 
-        return TaskMapper.toResponse(savedTask, tagResponses, dateTimeProvider, userZone, now);
+        return TaskMapper.toResponse(
+                savedTask,
+                tagResponses,
+                subtaskResponses,
+                reminderResponses,
+                dateTimeProvider,
+                userZone,
+                now);
     }
 
     @Transactional(readOnly = true)
@@ -145,7 +201,7 @@ public class TaskService {
                         .map(taskTag -> TagMapper.toResponse(taskTag.getTag()))
                         .toList();
 
-        return TaskMapper.toResponse(task, tags, dateTimeProvider, userZone, now);
+        return toHydratedResponse(task, tags, userZone, now);
     }
 
     @Transactional
@@ -171,7 +227,7 @@ public class TaskService {
                             .stream()
                             .map(taskTag -> TagMapper.toResponse(taskTag.getTag()))
                             .toList();
-            return TaskMapper.toResponse(task, existingTags, dateTimeProvider, userZone, now);
+            return toHydratedResponse(task, existingTags, userZone, now);
         }
 
         LocalDate resultingDueDate;
@@ -248,13 +304,13 @@ public class TaskService {
         }
 
         task.setUpdatedAt(now);
-        taskRepository.save(task);
+        taskRepository.saveAndFlush(task);
 
         if (request.dueDate().present() || request.dueTime().present()) {
-            syncDueSchedule(task, userZone, now);
+            taskScheduleSyncService.syncDueAndReminders(task, userZone, now);
         }
 
-        return TaskMapper.toResponse(task, tagResponses, dateTimeProvider, userZone, now);
+        return toHydratedResponse(task, tagResponses, userZone, now);
     }
 
     @Transactional
@@ -276,11 +332,12 @@ public class TaskService {
             task.setCompleted(targetCompleted);
             task.setCompletedAt(targetCompleted ? now : null);
             task.setUpdatedAt(now);
-            taskRepository.save(task);
+            taskRepository.saveAndFlush(task);
+            subtaskRepository.updateCompletedByTaskId(task.getId(), targetCompleted, now);
             if (targetCompleted) {
-                taskDueSchedulePort.cancel(task.getId());
+                taskScheduleSyncService.cancelAllJobsForTask(task.getId());
             } else {
-                syncDueSchedule(task, userZone, now);
+                taskScheduleSyncService.syncDueAndReminders(task, userZone, now);
             }
         }
 
@@ -289,7 +346,7 @@ public class TaskService {
                         .map(taskTag -> TagMapper.toResponse(taskTag.getTag()))
                         .toList();
 
-        return TaskMapper.toResponse(task, tags, dateTimeProvider, userZone, now);
+        return toHydratedResponse(task, tags, userZone, now);
     }
 
     @Transactional
@@ -303,7 +360,7 @@ public class TaskService {
             throw new AccessDeniedException("No tiene permisos para realizar esta acción");
         }
 
-        taskDueSchedulePort.cancel(task.getId());
+        taskScheduleSyncService.cancelAllJobsForTask(task.getId());
         taskRepository.delete(task);
         taskRepository.flush();
     }
@@ -359,7 +416,7 @@ public class TaskService {
                     sourceTaskTags.stream()
                             .map(taskTag -> TagMapper.toResponse(taskTag.getTag()))
                             .toList();
-            return TaskMapper.toResponse(task, existingTags, dateTimeProvider, userZone, now);
+            return toHydratedResponse(task, existingTags, userZone, now);
         }
 
         List<String> tagNames = sourceTaskTags.stream().map(tt -> tt.getTag().getName()).toList();
@@ -386,7 +443,7 @@ public class TaskService {
                         .sorted(Comparator.comparing(Tag::getName).thenComparing(Tag::getId))
                         .map(TagMapper::toResponse)
                         .toList();
-        return TaskMapper.toResponse(task, tagResponses, dateTimeProvider, userZone, now);
+        return toHydratedResponse(task, tagResponses, userZone, now);
     }
 
     @Transactional
@@ -394,7 +451,7 @@ public class TaskService {
         Long userId = SecurityUtils.getCurrentUserId();
         Task sourceTask =
                 taskRepository
-                        .findByIdWithGroupAndCreator(taskId)
+                        .findByIdForUpdate(taskId)
                         .orElseThrow(() -> new ResourceNotFoundException("Tarea no encontrada"));
         if (!sourceTask.getGroup().getCreator().getId().equals(userId)) {
             throw new AccessDeniedException("No tiene permisos para realizar esta acción");
@@ -432,14 +489,55 @@ public class TaskService {
                     targetTags.stream().map(tag -> new TaskTag(savedCopy, tag, now)).toList());
         }
 
-        syncDueSchedule(savedCopy, userZone, now);
+        List<Subtask> sourceSubtasks =
+                subtaskRepository.findByTaskIdOrderByCreatedAtAscIdAsc(sourceTask.getId());
+        List<Subtask> copiedSubtasks =
+                sourceSubtasks.isEmpty()
+                        ? List.of()
+                        : subtaskRepository.saveAll(
+                                sourceSubtasks.stream()
+                                        .map(
+                                                s ->
+                                                        new Subtask(
+                                                                savedCopy,
+                                                                s.getTitle(),
+                                                                s.isCompleted(),
+                                                                now,
+                                                                now))
+                                        .toList());
+
+        List<TaskReminder> copiedReminders = List.of();
+        if (sourceTask.getDueDate() != null && sourceTask.getDueTime() != null) {
+            List<TaskReminder> sourceReminders =
+                    taskReminderRepository.findByTaskId(sourceTask.getId());
+            if (!sourceReminders.isEmpty()) {
+                copiedReminders =
+                        taskReminderRepository.saveAll(
+                                sourceReminders.stream()
+                                        .map(r -> new TaskReminder(savedCopy, r.getOffset(), now))
+                                        .toList());
+            }
+        }
+
+        taskScheduleSyncService.syncDueAndReminders(savedCopy, userZone, now);
 
         List<TagResponse> tagResponses =
                 targetTags.stream()
                         .sorted(Comparator.comparing(Tag::getName).thenComparing(Tag::getId))
                         .map(TagMapper::toResponse)
                         .toList();
-        return TaskMapper.toResponse(savedCopy, tagResponses, dateTimeProvider, userZone, now);
+        List<SubtaskResponse> subtaskResponses =
+                copiedSubtasks.stream().map(SubtaskMapper::toResponse).toList();
+        List<ReminderResponse> reminderResponses =
+                toReminderResponses(savedCopy, copiedReminders, userZone);
+        return TaskMapper.toResponse(
+                savedCopy,
+                tagResponses,
+                subtaskResponses,
+                reminderResponses,
+                dateTimeProvider,
+                userZone,
+                now);
     }
 
     @Transactional(readOnly = true)
@@ -521,19 +619,37 @@ public class TaskService {
         boolean hasNext = rows.size() > limit;
         List<Task> pageTasks = hasNext ? rows.subList(0, limit) : rows;
 
+        List<Long> pageTaskIds = pageTasks.stream().map(Task::getId).toList();
+
         Map<Long, List<TagResponse>> tagsByTaskId =
                 pageTasks.isEmpty()
                         ? Map.of()
-                        : taskTagRepository
-                                .findByTaskIdsOrderByTagNameAndId(
-                                        pageTasks.stream().map(Task::getId).toList())
-                                .stream()
+                        : taskTagRepository.findByTaskIdsOrderByTagNameAndId(pageTaskIds).stream()
                                 .collect(
                                         Collectors.groupingBy(
                                                 tt -> tt.getTask().getId(),
                                                 Collectors.mapping(
                                                         tt -> TagMapper.toResponse(tt.getTag()),
                                                         Collectors.toList())));
+
+        Map<Long, List<SubtaskResponse>> subtasksByTaskId =
+                pageTasks.isEmpty()
+                        ? Map.of()
+                        : subtaskRepository
+                                .findByTaskIdInOrderByCreatedAtAscIdAsc(pageTaskIds)
+                                .stream()
+                                .collect(
+                                        Collectors.groupingBy(
+                                                s -> s.getTask().getId(),
+                                                Collectors.mapping(
+                                                        SubtaskMapper::toResponse,
+                                                        Collectors.toList())));
+
+        Map<Long, List<TaskReminder>> remindersByTaskId =
+                pageTasks.isEmpty()
+                        ? Map.of()
+                        : taskReminderRepository.findByTaskIdIn(pageTaskIds).stream()
+                                .collect(Collectors.groupingBy(r -> r.getTask().getId()));
 
         List<TaskResponse> responses =
                 pageTasks.stream()
@@ -542,6 +658,13 @@ public class TaskService {
                                         TaskMapper.toResponse(
                                                 task,
                                                 tagsByTaskId.getOrDefault(task.getId(), List.of()),
+                                                subtasksByTaskId.getOrDefault(
+                                                        task.getId(), List.of()),
+                                                toReminderResponses(
+                                                        task,
+                                                        remindersByTaskId.getOrDefault(
+                                                                task.getId(), List.of()),
+                                                        userZone),
                                                 dateTimeProvider,
                                                 userZone,
                                                 now))
@@ -579,19 +702,40 @@ public class TaskService {
         return group;
     }
 
-    private void syncDueSchedule(Task task, ZoneId userZone, Instant now) {
-        if (task.isCompleted()) {
-            taskDueSchedulePort.cancel(task.getId());
-            return;
+    private TaskResponse toHydratedResponse(
+            Task task, List<TagResponse> tags, ZoneId userZone, Instant now) {
+        List<SubtaskResponse> subtasks =
+                subtaskRepository.findByTaskIdOrderByCreatedAtAscIdAsc(task.getId()).stream()
+                        .map(SubtaskMapper::toResponse)
+                        .toList();
+        List<ReminderResponse> reminders =
+                task.getDueDate() != null && task.getDueTime() != null
+                        ? toReminderResponses(
+                                task, taskReminderRepository.findByTaskId(task.getId()), userZone)
+                        : List.of();
+        return TaskMapper.toResponse(
+                task, tags, subtasks, reminders, dateTimeProvider, userZone, now);
+    }
+
+    private static List<ReminderResponse> toReminderResponses(
+            Task task, List<TaskReminder> reminders, ZoneId userZone) {
+        if (reminders.isEmpty() || task.getDueDate() == null || task.getDueTime() == null) {
+            return List.of();
         }
-        Optional<Instant> triggerInstant =
-                dateTimeProvider.calculateDueTriggerInstant(
-                        task.getDueDate(), task.getDueTime(), userZone, now);
-        if (triggerInstant.isPresent()) {
-            taskDueSchedulePort.scheduleOrReschedule(
-                    task.getId(), triggerInstant.get().truncatedTo(ChronoUnit.MICROS));
-        } else {
-            taskDueSchedulePort.cancel(task.getId());
+        return reminders.stream()
+                .sorted(Comparator.comparingInt(r -> r.getOffset().sortOrder()))
+                .map(
+                        r ->
+                                TaskReminderMapper.toResponse(
+                                        r, task.getDueDate(), task.getDueTime(), userZone))
+                .toList();
+    }
+
+    private static List<ReminderOffset> deduplicateAndSortOffsets(List<ReminderOffset> rawOffsets) {
+        if (rawOffsets == null || rawOffsets.isEmpty()) {
+            return List.of();
         }
+        return new LinkedHashSet<>(rawOffsets)
+                .stream().sorted(Comparator.comparingInt(ReminderOffset::sortOrder)).toList();
     }
 }

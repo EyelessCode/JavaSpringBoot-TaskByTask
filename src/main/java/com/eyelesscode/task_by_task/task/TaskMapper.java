@@ -2,6 +2,8 @@ package com.eyelesscode.task_by_task.task;
 
 import com.eyelesscode.task_by_task.shared.time.DateTimeProvider;
 import com.eyelesscode.task_by_task.tag.dto.TagResponse;
+import com.eyelesscode.task_by_task.task.dto.ReminderResponse;
+import com.eyelesscode.task_by_task.task.dto.SubtaskResponse;
 import com.eyelesscode.task_by_task.task.dto.TaskResponse;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -16,6 +18,8 @@ public final class TaskMapper {
     public static TaskResponse toResponse(
             Task task,
             List<TagResponse> tags,
+            List<SubtaskResponse> subtasks,
+            List<ReminderResponse> reminders,
             DateTimeProvider dateTimeProvider,
             ZoneId userZone,
             Instant now) {
@@ -43,6 +47,8 @@ public final class TaskMapper {
                 task.getDueDate(),
                 task.getDueTime(),
                 tags,
+                subtasks,
+                reminders,
                 task.getCreatedAt(),
                 task.getUpdatedAt());
     }
