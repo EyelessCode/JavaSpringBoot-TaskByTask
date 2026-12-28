@@ -96,7 +96,7 @@
     - Escribir `SubtaskLifecycleIntegrationTest` cubriendo todos los flujos, `POST /groups/{id}/tasks` con subtareas, todas las ramas `EC-01`..`EC-04`, concurrencia real con `ExecutorService`/`CountDownLatch` sobre la subtarea #25 (`EC-05`), copia/movimiento/borrado en cascada, `401`, CSRF `403`, `404` -> `403` y validaciones `400`.
   - **Criterio de finalización (Done when):** `./mvnw spotless:check compile test-compile` y `./mvnw test -Dtest=SubtaskLifecycleIntegrationTest` pasan al 100%.
 
-- [ ] **T5: API REST de Recordatorios Previos (`TaskReminderService`, `TaskReminderController`, DTOs) y suite de integración `RF-20`**
+- [x] **T5: API REST de Recordatorios Previos (`TaskReminderService`, `TaskReminderController`, DTOs) y suite de integración `RF-20`**
   - **Requisitos cubiertos:** `REM-REQ-01` a `REM-REQ-12`, `SRM-REQ-01` a `SRM-REQ-05`, `EC-06`, `EC-07`, `EC-08`, `EC-09`, `EC-10`, `EC-11`.
   - **Archivos a crear:**
     - `src/main/java/com/eyelesscode/task_by_task/task/dto/AddTaskReminderRequest.java`
