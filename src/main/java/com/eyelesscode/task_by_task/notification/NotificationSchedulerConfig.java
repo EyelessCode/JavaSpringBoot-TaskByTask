@@ -1,6 +1,7 @@
 package com.eyelesscode.task_by_task.notification;
 
 import com.eyelesscode.task_by_task.task.TaskDueSchedulePort;
+import com.eyelesscode.task_by_task.task.TaskReminderSchedulePort;
 import com.github.kagkarlsson.scheduler.Scheduler;
 import com.github.kagkarlsson.scheduler.boot.autoconfigure.DbSchedulerAutoConfiguration;
 import com.github.kagkarlsson.scheduler.boot.config.DbSchedulerProperties;
@@ -44,6 +45,24 @@ public class NotificationSchedulerConfig {
                         (taskInstance, executionContext) -> {
                             Optional<Instant> rescheduled =
                                     jobService.processDueTaskJob(taskInstance.getId());
+                            if (rescheduled.isPresent()) {
+                                Instant nextInstant = rescheduled.get();
+                                return (completion, operations) ->
+                                        operations.reschedule(completion, nextInstant);
+                            }
+                            return new CompletionHandler.OnCompleteRemove<>();
+                        });
+    }
+
+    @Bean
+    public CustomTask<Void> taskReminderNotificationTask(
+            ReminderNotificationJobService jobService) {
+        return Tasks.custom(TaskReminderSchedulePort.TASK_NAME, Void.class)
+                .onDeadExecutionRevive()
+                .execute(
+                        (taskInstance, executionContext) -> {
+                            Optional<Instant> rescheduled =
+                                    jobService.processReminderJob(taskInstance.getId());
                             if (rescheduled.isPresent()) {
                                 Instant nextInstant = rescheduled.get();
                                 return (completion, operations) ->

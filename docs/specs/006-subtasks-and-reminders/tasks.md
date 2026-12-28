@@ -111,7 +111,7 @@
     - Escribir `TaskReminderIntegrationTest` cubriendo creación con `reminders` (incluyendo elementos `null`, >5 crudos con duplicados y precedencia `TSK-REQ-03` -> `REM-REQ-04`), `GET`/`POST`/`PUT`/`DELETE`, rechazo en tareas sin fecha o solo-fecha (`EC-06`), limpieza automática al quitar `dueDate`/`dueTime` en `PATCH` (`EC-07`), recálculo al posponer o adelantar fecha (`EC-08`), preservación en `PUT` (`EC-09`), DST `DAYS_1` (`EC-10`), copia/movimiento (`EC-11`), offset inválido en path/body (`400 Solicitud inválida`), `401`, CSRF `403` y `404` -> `403`.
   - **Criterio de finalización (Done when):** `./mvnw spotless:check compile test-compile` y `./mvnw test -Dtest=TaskReminderIntegrationTest` pasan al 100%.
 
-- [ ] **T6: Pipeline de ejecución y entrega de recordatorios (`db-scheduler`, Web Push RFC 8291/8292, Centro de Notificaciones y resolución `RNF-20`)**
+- [x] **T6: Pipeline de ejecución y entrega de recordatorios (`db-scheduler`, Web Push RFC 8291/8292, Centro de Notificaciones y resolución `RNF-20`)**
   - **Requisitos cubiertos:** `REM-REQ-14` a `REM-REQ-20`, `EC-13`, `RNF-14`, `RNF-20`.
   - **Archivos a crear/modificar:**
     - `src/main/java/com/eyelesscode/task_by_task/notification/NotificationEventType.java`

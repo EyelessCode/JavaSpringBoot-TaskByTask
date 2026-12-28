@@ -1,5 +1,6 @@
 package com.eyelesscode.task_by_task.notification;
 
+import com.eyelesscode.task_by_task.task.ReminderOffset;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -17,6 +18,7 @@ public class NotificationContentFormatter {
 
     public static final int MAX_CONTENT_LENGTH = 500;
     public static final String PUSH_NOTIFICATION_TITLE = "Tarea por vencer";
+    public static final String REMINDER_PUSH_NOTIFICATION_TITLE = "Recordatorio de tarea";
 
     private static final DateTimeFormatter DATE_FORMATTER =
             DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ROOT);
@@ -65,6 +67,44 @@ public class NotificationContentFormatter {
                             + timeFormatted
                             + ".";
         }
+
+        if (message.length() > MAX_CONTENT_LENGTH) {
+            return message.substring(0, MAX_CONTENT_LENGTH - 3) + "...";
+        }
+        return message;
+    }
+
+    public String formatTaskReminderContent(
+            String taskTitle,
+            String groupName,
+            LocalDate dueDate,
+            LocalTime dueTime,
+            ReminderOffset offset,
+            String recipientTimeFormat) {
+        Objects.requireNonNull(taskTitle, "taskTitle must not be null");
+        Objects.requireNonNull(groupName, "groupName must not be null");
+        Objects.requireNonNull(dueDate, "dueDate must not be null");
+        Objects.requireNonNull(dueTime, "dueTime must not be null");
+        Objects.requireNonNull(offset, "offset must not be null");
+
+        String cleanTitle = sanitizeInlineText(taskTitle);
+        String cleanGroup = sanitizeInlineText(groupName);
+        String dateFormatted = dueDate.format(DATE_FORMATTER);
+        boolean use12Hour = "12H".equalsIgnoreCase(recipientTimeFormat);
+        String timeFormatted = dueTime.format(use12Hour ? TIME_12H_FORMATTER : TIME_24H_FORMATTER);
+
+        String message =
+                "Recordatorio ("
+                        + offset.spanishLabel()
+                        + "): la tarea \""
+                        + cleanTitle
+                        + "\" del grupo \""
+                        + cleanGroup
+                        + "\" vence el "
+                        + dateFormatted
+                        + " a las "
+                        + timeFormatted
+                        + ".";
 
         if (message.length() > MAX_CONTENT_LENGTH) {
             return message.substring(0, MAX_CONTENT_LENGTH - 3) + "...";

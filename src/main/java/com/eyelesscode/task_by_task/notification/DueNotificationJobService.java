@@ -8,7 +8,6 @@ import com.eyelesscode.task_by_task.user.User;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -33,9 +32,8 @@ public class DueNotificationJobService {
     private final NotificationRepository notificationRepository;
     private final PushSubscriptionRepository pushSubscriptionRepository;
     private final NotificationContentFormatter contentFormatter;
-    private final VapidConfigurationState vapidConfigurationState;
-    private final WebPushEncryptionService encryptionService;
-    private final WebPushTransport webPushTransport;
+    private final TaskNotificationRecipientResolver recipientResolver;
+    private final WebPushDeliveryDispatcher webPushDeliveryDispatcher;
     private final DateTimeProvider dateTimeProvider;
     private final TransactionOperations transactionOperations;
 
@@ -45,9 +43,8 @@ public class DueNotificationJobService {
             NotificationRepository notificationRepository,
             PushSubscriptionRepository pushSubscriptionRepository,
             NotificationContentFormatter contentFormatter,
-            VapidConfigurationState vapidConfigurationState,
-            WebPushEncryptionService encryptionService,
-            WebPushTransport webPushTransport,
+            TaskNotificationRecipientResolver recipientResolver,
+            WebPushDeliveryDispatcher webPushDeliveryDispatcher,
             DateTimeProvider dateTimeProvider,
             PlatformTransactionManager transactionManager) {
         this(
@@ -55,9 +52,8 @@ public class DueNotificationJobService {
                 notificationRepository,
                 pushSubscriptionRepository,
                 contentFormatter,
-                vapidConfigurationState,
-                encryptionService,
-                webPushTransport,
+                recipientResolver,
+                webPushDeliveryDispatcher,
                 dateTimeProvider,
                 new TransactionTemplate(transactionManager));
     }
@@ -72,18 +68,40 @@ public class DueNotificationJobService {
             WebPushTransport webPushTransport,
             DateTimeProvider dateTimeProvider,
             TransactionOperations transactionOperations) {
+        this(
+                taskRepository,
+                notificationRepository,
+                pushSubscriptionRepository,
+                contentFormatter,
+                new TaskNotificationRecipientResolver(),
+                new WebPushDeliveryDispatcher(
+                        vapidConfigurationState,
+                        encryptionService,
+                        webPushTransport,
+                        pushSubscriptionRepository,
+                        transactionOperations),
+                dateTimeProvider,
+                transactionOperations);
+    }
+
+    DueNotificationJobService(
+            TaskRepository taskRepository,
+            NotificationRepository notificationRepository,
+            PushSubscriptionRepository pushSubscriptionRepository,
+            NotificationContentFormatter contentFormatter,
+            TaskNotificationRecipientResolver recipientResolver,
+            WebPushDeliveryDispatcher webPushDeliveryDispatcher,
+            DateTimeProvider dateTimeProvider,
+            TransactionOperations transactionOperations) {
         this.taskRepository = Objects.requireNonNull(taskRepository);
         this.notificationRepository = Objects.requireNonNull(notificationRepository);
         this.pushSubscriptionRepository = Objects.requireNonNull(pushSubscriptionRepository);
         this.contentFormatter = Objects.requireNonNull(contentFormatter);
-        this.vapidConfigurationState = Objects.requireNonNull(vapidConfigurationState);
-        this.encryptionService = Objects.requireNonNull(encryptionService);
-        this.webPushTransport = Objects.requireNonNull(webPushTransport);
+        this.recipientResolver = Objects.requireNonNull(recipientResolver);
+        this.webPushDeliveryDispatcher = Objects.requireNonNull(webPushDeliveryDispatcher);
         this.dateTimeProvider = Objects.requireNonNull(dateTimeProvider);
         this.transactionOperations = Objects.requireNonNull(transactionOperations);
     }
-
-    record SubscriptionSnapshot(Long id, String endpoint, String p256dh, String auth) {}
 
     private sealed interface TxOutcome {
         record NoOp() implements TxOutcome {}
@@ -91,7 +109,9 @@ public class DueNotificationJobService {
         record Reschedule(Instant nextExecutionTime) implements TxOutcome {}
 
         record Dispatched(
-                WebPushPayload payload, List<SubscriptionSnapshot> subscriptions, Instant now)
+                WebPushPayload payload,
+                List<WebPushDeliveryDispatcher.SubscriptionSnapshot> subscriptions,
+                Instant now)
                 implements TxOutcome {}
     }
 
@@ -124,7 +144,8 @@ public class DueNotificationJobService {
         }
 
         TxOutcome.Dispatched dispatched = (TxOutcome.Dispatched) outcome;
-        dispatchWebPushAndCleanStale(dispatched);
+        webPushDeliveryDispatcher.dispatchAndCleanStale(
+                dispatched.payload(), dispatched.subscriptions(), dispatched.now());
         return Optional.empty();
     }
 
@@ -141,10 +162,12 @@ public class DueNotificationJobService {
             return new TxOutcome.NoOp();
         }
 
-        User recipient =
-                task.getAssignedUser() != null
-                        ? task.getAssignedUser()
-                        : task.getGroup().getCreator();
+        Optional<User> recipientOpt = recipientResolver.resolveRecipient(task);
+        if (recipientOpt.isEmpty()) {
+            log.debug("Tarea {} sin destinatario resoluble; no-op.", taskId);
+            return new TxOutcome.NoOp();
+        }
+        User recipient = recipientOpt.get();
         ZoneId recipientZone = dateTimeProvider.parseZoneId(recipient.getTimezone());
         Instant now = dateTimeProvider.now().truncatedTo(ChronoUnit.MICROS);
 
@@ -178,11 +201,11 @@ public class DueNotificationJobService {
                         task.getGroup().getId(),
                         now);
 
-        List<SubscriptionSnapshot> snapshots =
+        List<WebPushDeliveryDispatcher.SubscriptionSnapshot> snapshots =
                 pushSubscriptionRepository.findAllByUserId(recipient.getId()).stream()
                         .map(
                                 sub ->
-                                        new SubscriptionSnapshot(
+                                        new WebPushDeliveryDispatcher.SubscriptionSnapshot(
                                                 sub.getId(),
                                                 sub.getEndpoint(),
                                                 sub.getP256dh(),
@@ -190,71 +213,6 @@ public class DueNotificationJobService {
                         .toList();
 
         return new TxOutcome.Dispatched(payload, snapshots, now);
-    }
-
-    private void dispatchWebPushAndCleanStale(TxOutcome.Dispatched dispatched) {
-        if (!vapidConfigurationState.isActive()) {
-            log.debug(
-                    "Notificación in-app {} persistida; envío Web Push omitido (VAPID inactivo).",
-                    dispatched.payload().notificationId());
-            return;
-        }
-        if (dispatched.subscriptions().isEmpty()) {
-            log.debug(
-                    "Notificación in-app {} persistida; el destinatario no tiene suscripciones"
-                            + " push activas.",
-                    dispatched.payload().notificationId());
-            return;
-        }
-
-        List<Long> staleSubscriptionIds = new ArrayList<>();
-        for (SubscriptionSnapshot sub : dispatched.subscriptions()) {
-            try {
-                byte[] encryptedBody =
-                        encryptionService.serializeAndEncrypt(
-                                dispatched.payload(), sub.p256dh(), sub.auth());
-                String vapidHeader =
-                        encryptionService.createVapidAuthorizationHeader(
-                                sub.endpoint(), vapidConfigurationState, dispatched.now());
-                WebPushTransport.DeliveryResult result =
-                        webPushTransport.send(sub.endpoint(), encryptedBody, vapidHeader);
-
-                if (result.outcome() == WebPushTransport.DeliveryOutcome.GONE_404_OR_410) {
-                    log.info(
-                            "Suscripción push id={} reportó HTTP {}; marcada para eliminación"
-                                    + " automática (NTF-REQ-17).",
-                            sub.id(),
-                            result.statusCode());
-                    staleSubscriptionIds.add(sub.id());
-                } else if (result.outcome() == WebPushTransport.DeliveryOutcome.TRANSIENT_ERROR) {
-                    log.warn(
-                            "Fallo transitorio al enviar Web Push a suscripción id={} (status={},"
-                                    + " detalle={}); se conserva la notificación in-app"
-                                    + " (NTF-REQ-18).",
-                            sub.id(),
-                            result.statusCode(),
-                            result.diagnosticMessage());
-                }
-            } catch (Exception ex) {
-                log.warn(
-                        "Error al preparar o enviar Web Push para suscripción id={} ({}); se"
-                                + " continúa con las demás suscripciones (NTF-REQ-18).",
-                        sub.id(),
-                        ex.getClass().getSimpleName());
-            }
-        }
-
-        if (!staleSubscriptionIds.isEmpty()) {
-            try {
-                transactionOperations.executeWithoutResult(
-                        status -> pushSubscriptionRepository.deleteAllByIdIn(staleSubscriptionIds));
-            } catch (Exception ex) {
-                log.warn(
-                        "No se pudieron limpiar suscripciones push expiradas {} ({}).",
-                        staleSubscriptionIds,
-                        ex.getClass().getSimpleName());
-            }
-        }
     }
 
     private static Long parseTaskId(String taskInstanceId) {

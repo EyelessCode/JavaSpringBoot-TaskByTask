@@ -3,6 +3,7 @@ package com.eyelesscode.task_by_task.notification;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.eyelesscode.task_by_task.notification.dto.NotificationResponse;
+import com.eyelesscode.task_by_task.task.ReminderOffset;
 import com.eyelesscode.task_by_task.user.User;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -113,5 +114,62 @@ class NotificationContentFormatterTest {
         assertThat(res.content()).isEqualTo("Contenido");
         assertThat(res.read()).isFalse();
         assertThat(res.createdAt()).isEqualTo(now);
+    }
+
+    @Test
+    @DisplayName(
+            "Formats task reminder content for all 5 offsets, 24H/12H, line breaks and <= 500"
+                    + " chars (REM-REQ-18, RNF-14)")
+    void formatsTaskReminderContentAcrossOffsetsAndFormats() {
+        assertThat(NotificationContentFormatter.REMINDER_PUSH_NOTIFICATION_TITLE)
+                .isEqualTo("Recordatorio de tarea");
+
+        String r24h =
+                formatter.formatTaskReminderContent(
+                        "Entregar informe",
+                        "Universidad",
+                        LocalDate.of(2027, 1, 10),
+                        LocalTime.of(15, 30),
+                        ReminderOffset.MINUTES_15,
+                        "24H");
+        assertThat(r24h)
+                .isEqualTo(
+                        "Recordatorio (15 minutos antes): la tarea \"Entregar informe\" del grupo"
+                                + " \"Universidad\" vence el 10/01/2027 a las 15:30.");
+
+        String r12h =
+                formatter.formatTaskReminderContent(
+                        "Cita\r\nmédica",
+                        "Personal\tA",
+                        LocalDate.of(2027, 1, 10),
+                        LocalTime.of(15, 5),
+                        ReminderOffset.DAYS_1,
+                        "12H");
+        assertThat(r12h)
+                .isEqualTo(
+                        "Recordatorio (1 día antes): la tarea \"Cita médica\" del grupo"
+                                + " \"Personal A\" vence el 10/01/2027 a las 3:05 PM.");
+
+        for (ReminderOffset offset : ReminderOffset.values()) {
+            String msg =
+                    formatter.formatTaskReminderContent(
+                            "Tarea",
+                            "Grupo",
+                            LocalDate.of(2027, 1, 10),
+                            LocalTime.of(9, 0),
+                            offset,
+                            "24H");
+            assertThat(msg).contains(offset.spanishLabel()).contains("10/01/2027 a las 09:00.");
+        }
+
+        String truncated =
+                formatter.formatTaskReminderContent(
+                        "X".repeat(600),
+                        "Personal",
+                        LocalDate.of(2027, 1, 10),
+                        LocalTime.of(16, 45),
+                        ReminderOffset.HOURS_6,
+                        "24H");
+        assertThat(truncated).hasSize(500).endsWith("...");
     }
 }
