@@ -35,7 +35,7 @@
     - Escribir pruebas unitarias en `ReminderOffsetTest` (incluyendo cambio de horario DST `EC-10`) y actualizar `ApplicationIntegrationTest` para verificar Flyway V2, presencia de tablas `subtasks`/`task_reminders` y `ddl-auto=validate`.
   - **Criterio de finalización (Done when):** `./mvnw spotless:check compile test-compile` y `./mvnw test -Dtest=ReminderOffsetTest,ApplicationIntegrationTest` pasan al 100%.
 
-- [ ] **T2: Puerto de programación de recordatorios (`TaskReminderSchedulePort`), coordinador `TaskScheduleSyncService` y limpieza en borrado de grupos y cuentas**
+- [x] **T2: Puerto de programación de recordatorios (`TaskReminderSchedulePort`), coordinador `TaskScheduleSyncService` y limpieza en borrado de grupos y cuentas**
   - **Requisitos cubiertos:** `REM-REQ-10`, `REM-REQ-11`, `REM-REQ-13`, `EC-12`, `TSK-REQ-11`.
   - **Archivos a crear/modificar:**
     - `src/main/java/com/eyelesscode/task_by_task/task/TaskReminderSchedulePort.java`

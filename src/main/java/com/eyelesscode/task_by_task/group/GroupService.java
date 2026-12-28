@@ -152,8 +152,14 @@ public class GroupService {
         }
 
         jdbcTemplate.update(
-                "DELETE FROM scheduled_tasks WHERE task_instance IN ("
-                        + "SELECT 'task-due-' || t.id FROM tasks t WHERE t.group_id = ?)",
+                """
+                DELETE FROM scheduled_tasks
+                WHERE (task_name = 'task-due-notification'
+                       AND task_instance IN (SELECT 'task-due-' || t.id FROM tasks t WHERE t.group_id = ?))
+                   OR (task_name = 'task-reminder-notification'
+                       AND split_part(task_instance, '-', 3) IN (SELECT t.id::text FROM tasks t WHERE t.group_id = ?))
+                """,
+                groupId,
                 groupId);
 
         groupRepository.delete(group);

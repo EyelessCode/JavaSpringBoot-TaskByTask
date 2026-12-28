@@ -215,9 +215,18 @@ public class UserService {
         }
 
         jdbcTemplate.update(
-                "DELETE FROM scheduled_tasks WHERE task_instance IN ("
-                        + "SELECT 'task-due-' || t.id FROM tasks t JOIN groups g ON t.group_id ="
-                        + " g.id WHERE g.creator_id = ?)",
+                """
+                DELETE FROM scheduled_tasks
+                WHERE (task_name = 'task-due-notification'
+                       AND task_instance IN (
+                           SELECT 'task-due-' || t.id FROM tasks t
+                           JOIN groups g ON t.group_id = g.id WHERE g.creator_id = ?))
+                   OR (task_name = 'task-reminder-notification'
+                       AND split_part(task_instance, '-', 3) IN (
+                           SELECT t.id::text FROM tasks t
+                           JOIN groups g ON t.group_id = g.id WHERE g.creator_id = ?))
+                """,
+                userId,
                 userId);
 
         Map<String, ? extends Session> userSessions =

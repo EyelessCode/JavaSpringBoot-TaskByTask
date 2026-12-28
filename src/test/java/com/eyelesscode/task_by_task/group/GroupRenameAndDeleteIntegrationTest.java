@@ -420,6 +420,21 @@ class GroupRenameAndDeleteIntegrationTest extends AbstractIntegrationTest {
                 "task-due-" + preservedTaskId,
                 execTime);
 
+        // RF-18/RF-20 (EC-12): subtasks, task_reminders and task-reminder-notification jobs
+        insertReminderJob("task-reminder-" + targetTaskId + "-MINUTES_15", execTime);
+        insertReminderJob("task-reminder-" + targetTaskId + "-DAYS_1", execTime);
+        insertReminderJob("task-reminder-" + preservedTaskId + "-HOURS_1", execTime);
+        jdbcTemplate.update(
+                "INSERT INTO subtasks (task_id, title) VALUES (?, 'Paso')", targetTaskId);
+        jdbcTemplate.update(
+                "INSERT INTO task_reminders (task_id, reminder_offset) VALUES (?, 'DAYS_1')",
+                targetTaskId);
+        jdbcTemplate.update(
+                "INSERT INTO subtasks (task_id, title) VALUES (?, 'Paso')", preservedTaskId);
+        jdbcTemplate.update(
+                "INSERT INTO task_reminders (task_id, reminder_offset) VALUES (?, 'HOURS_1')",
+                preservedTaskId);
+
         // Delete target group -> 204 No Content
         mockMvc.perform(
                         delete("/api/v1/groups/" + targetGroupId)
@@ -464,6 +479,25 @@ class GroupRenameAndDeleteIntegrationTest extends AbstractIntegrationTest {
                                 Integer.class,
                                 "task-due-" + targetTaskId))
                 .isZero();
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT COUNT(*) FROM scheduled_tasks WHERE task_name ="
+                                        + " 'task-reminder-notification' AND task_instance LIKE ?",
+                                Integer.class,
+                                "task-reminder-" + targetTaskId + "-%"))
+                .isZero();
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT COUNT(*) FROM subtasks WHERE task_id = ?",
+                                Integer.class,
+                                targetTaskId))
+                .isZero();
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT COUNT(*) FROM task_reminders WHERE task_id = ?",
+                                Integer.class,
+                                targetTaskId))
+                .isZero();
 
         // Verify preserved group & all its rows + scheduled_tasks remain intact
         assertThat(
@@ -502,5 +536,32 @@ class GroupRenameAndDeleteIntegrationTest extends AbstractIntegrationTest {
                                 Integer.class,
                                 "task-due-" + preservedTaskId))
                 .isEqualTo(1);
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT COUNT(*) FROM scheduled_tasks WHERE task_name ="
+                                        + " 'task-reminder-notification' AND task_instance = ?",
+                                Integer.class,
+                                "task-reminder-" + preservedTaskId + "-HOURS_1"))
+                .isEqualTo(1);
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT COUNT(*) FROM subtasks WHERE task_id = ?",
+                                Integer.class,
+                                preservedTaskId))
+                .isEqualTo(1);
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT COUNT(*) FROM task_reminders WHERE task_id = ?",
+                                Integer.class,
+                                preservedTaskId))
+                .isEqualTo(1);
+    }
+
+    private void insertReminderJob(String instance, Timestamp execTime) {
+        jdbcTemplate.update(
+                "INSERT INTO scheduled_tasks (task_name, task_instance, execution_time, picked,"
+                        + " version) VALUES ('task-reminder-notification', ?, ?, false, 1)",
+                instance,
+                execTime);
     }
 }

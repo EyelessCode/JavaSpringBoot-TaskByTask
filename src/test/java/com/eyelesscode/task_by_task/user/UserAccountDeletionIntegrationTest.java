@@ -203,6 +203,16 @@ class UserAccountDeletionIntegrationTest extends AbstractIntegrationTest {
                         + " 1)",
                 "task-due-" + survivorTaskId);
 
+        // RF-18/RF-20 (EC-12): subtasks, task_reminders and task-reminder-notification jobs
+        insertReminderJob("task-reminder-" + deletedTaskId + "-MINUTES_30");
+        insertReminderJob("task-reminder-" + deletedTaskId + "-HOURS_6");
+        insertReminderJob("task-reminder-" + survivorTaskId + "-DAYS_1");
+        jdbcTemplate.update(
+                "INSERT INTO subtasks (task_id, title) VALUES (?, 'Paso')", deletedTaskId);
+        jdbcTemplate.update(
+                "INSERT INTO task_reminders (task_id, reminder_offset) VALUES (?, 'HOURS_6')",
+                deletedTaskId);
+
         // Crear una segunda sesión para el usuario a eliminar
         mockMvc.perform(
                         post("/api/v1/auth/login")
@@ -289,6 +299,25 @@ class UserAccountDeletionIntegrationTest extends AbstractIntegrationTest {
                                 Integer.class,
                                 "task-due-" + deletedTaskId))
                 .isZero();
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT COUNT(*) FROM scheduled_tasks WHERE task_name ="
+                                        + " 'task-reminder-notification' AND task_instance LIKE ?",
+                                Integer.class,
+                                "task-reminder-" + deletedTaskId + "-%"))
+                .isZero();
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT COUNT(*) FROM subtasks WHERE task_id = ?",
+                                Integer.class,
+                                deletedTaskId))
+                .isZero();
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT COUNT(*) FROM task_reminders WHERE task_id = ?",
+                                Integer.class,
+                                deletedTaskId))
+                .isZero();
 
         // Verificar que los datos y jobs del otro usuario siguen intactos
         assertThat(userRepository.findById(survivor.userId())).isPresent();
@@ -298,5 +327,20 @@ class UserAccountDeletionIntegrationTest extends AbstractIntegrationTest {
                                 Integer.class,
                                 "task-due-" + survivorTaskId))
                 .isEqualTo(1);
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT COUNT(*) FROM scheduled_tasks WHERE task_name ="
+                                        + " 'task-reminder-notification' AND task_instance = ?",
+                                Integer.class,
+                                "task-reminder-" + survivorTaskId + "-DAYS_1"))
+                .isEqualTo(1);
+    }
+
+    private void insertReminderJob(String instance) {
+        jdbcTemplate.update(
+                "INSERT INTO scheduled_tasks (task_name, task_instance, execution_time, picked,"
+                        + " version) VALUES ('task-reminder-notification', ?, CURRENT_TIMESTAMP,"
+                        + " FALSE, 1)",
+                instance);
     }
 }
