@@ -14,4 +14,11 @@ public record NotificationResponse(
                         example = "La tarea 'Entregar reporte' vence hoy")
                 String content,
         @Schema(description = "Indica si la notificación ya fue leída") boolean read,
+        @Schema(
+                        description =
+                                "Identificador opcional de referencia (invitación o tarea"
+                                        + " asociada)",
+                        example = "42",
+                        nullable = true)
+                Long referenceId,
         @Schema(description = "Instante UTC de creación de la notificación") Instant createdAt) {}

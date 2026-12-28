@@ -14,7 +14,7 @@
 
 ## Tareas de Implementación
 
-- [ ] **T1: Migración aditiva Flyway `V3__add_shared_groups_invitations.sql` (*Ask-First*), entidades/enums base y evolución de `Notification`/`WebPushPayload`**
+- [x] **T1: Migración aditiva Flyway `V3__add_shared_groups_invitations.sql` (*Ask-First*), entidades/enums base y evolución de `Notification`/`WebPushPayload`**
   - **Requisitos cubiertos:** `SHG-REQ-01`, `INV-REQ-01`, `INV-REQ-06`, `COL-REQ-01`, `COL-REQ-05`, `RNF-19`, `RNF-20`.
   - **Prerrequisito *Ask-First* (`AGENTS.md`):** Confirmar aprobación explícita del usuario para crear `src/main/resources/db/migration/V3__add_shared_groups_invitations.sql` antes de escribir el archivo SQL.
   - **Archivos a crear/modificar:**

@@ -37,6 +37,9 @@ public class Notification {
     @Column(name = "is_read", nullable = false)
     private boolean read;
 
+    @Column(name = "reference_id")
+    private Long referenceId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -48,10 +51,21 @@ public class Notification {
             String content,
             boolean read,
             Instant createdAt) {
+        this(user, eventType, content, read, null, createdAt);
+    }
+
+    public Notification(
+            User user,
+            NotificationEventType eventType,
+            String content,
+            boolean read,
+            Long referenceId,
+            Instant createdAt) {
         this.user = user;
         this.eventType = eventType;
         this.content = content;
         this.read = read;
+        this.referenceId = referenceId;
         this.createdAt = createdAt;
     }
 
@@ -93,6 +107,14 @@ public class Notification {
 
     public void setRead(boolean read) {
         this.read = read;
+    }
+
+    public Long getReferenceId() {
+        return referenceId;
+    }
+
+    public void setReferenceId(Long referenceId) {
+        this.referenceId = referenceId;
     }
 
     public Instant getCreatedAt() {

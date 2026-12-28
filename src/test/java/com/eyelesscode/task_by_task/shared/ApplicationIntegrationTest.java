@@ -10,9 +10,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.eyelesscode.task_by_task.auth.RecoveryCode;
 import com.eyelesscode.task_by_task.auth.RecoveryCodeRepository;
 import com.eyelesscode.task_by_task.group.Group;
+import com.eyelesscode.task_by_task.group.GroupInvitation;
+import com.eyelesscode.task_by_task.group.GroupInvitationRepository;
+import com.eyelesscode.task_by_task.group.GroupInvitationStatus;
 import com.eyelesscode.task_by_task.group.GroupMembership;
 import com.eyelesscode.task_by_task.group.GroupMembershipRepository;
 import com.eyelesscode.task_by_task.group.GroupRepository;
+import com.eyelesscode.task_by_task.notification.Notification;
+import com.eyelesscode.task_by_task.notification.NotificationEventType;
+import com.eyelesscode.task_by_task.notification.NotificationRepository;
 import com.eyelesscode.task_by_task.notification.PushSubscription;
 import com.eyelesscode.task_by_task.notification.PushSubscriptionRepository;
 import com.eyelesscode.task_by_task.task.ReminderOffset;
@@ -45,6 +51,8 @@ class ApplicationIntegrationTest extends AbstractIntegrationTest {
     @Autowired private RecoveryCodeRepository recoveryCodeRepository;
     @Autowired private GroupRepository groupRepository;
     @Autowired private GroupMembershipRepository groupMembershipRepository;
+    @Autowired private GroupInvitationRepository groupInvitationRepository;
+    @Autowired private NotificationRepository notificationRepository;
     @Autowired private PushSubscriptionRepository pushSubscriptionRepository;
     @Autowired private TaskRepository taskRepository;
     @Autowired private SubtaskRepository subtaskRepository;
@@ -121,6 +129,134 @@ class ApplicationIntegrationTest extends AbstractIntegrationTest {
                                 + " = 'subtasks'",
                         String.class);
         assertThat(indexes).contains("idx_subtasks_task_order");
+    }
+
+    @Test
+    @DisplayName(
+            "Debe aplicar la migración V3 con la tabla group_invitations, índices FK y"
+                    + " notifications.reference_id")
+    void shouldApplyV3MigrationWithGroupInvitationsAndNotificationReferenceId() {
+        Integer flywayV3Count =
+                jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '3' AND success"
+                                + " = TRUE",
+                        Integer.class);
+        assertThat(flywayV3Count).isEqualTo(1);
+
+        List<String> tables =
+                jdbcTemplate.queryForList(
+                        "SELECT LOWER(table_name) FROM information_schema.tables WHERE table_schema"
+                                + " = 'public'",
+                        String.class);
+        assertThat(tables).contains("group_invitations");
+
+        List<String> constraints =
+                jdbcTemplate.queryForList(
+                        "SELECT conname FROM pg_constraint WHERE conrelid ="
+                                + " 'public.group_invitations'::regclass",
+                        String.class);
+        assertThat(constraints)
+                .contains(
+                        "chk_group_invitations_status",
+                        "chk_group_invitations_not_self",
+                        "chk_group_invitations_expires_after_created");
+
+        List<String> indexes =
+                jdbcTemplate.queryForList(
+                        "SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename"
+                                + " = 'group_invitations'",
+                        String.class);
+        assertThat(indexes)
+                .contains(
+                        "idx_group_invitations_group_id",
+                        "idx_group_invitations_inviter_id",
+                        "idx_group_invitations_invitee_id",
+                        "uq_group_invitations_pending",
+                        "idx_group_invitations_group_pending_order",
+                        "idx_group_invitations_invitee_pending_order");
+
+        Integer refColCount =
+                jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema ="
+                                + " 'public' AND table_name = 'notifications' AND column_name ="
+                                + " 'reference_id'",
+                        Integer.class);
+        assertThat(refColCount).isEqualTo(1);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName(
+            "Debe persistir GroupInvitation, expirar atómicamente y almacenar"
+                    + " notifications.reference_id con ddl-auto=validate")
+    void shouldPersistGroupInvitationAndNotificationReferenceId() {
+        Instant now = Instant.parse("2027-02-01T12:00:00Z");
+        User creator =
+                userRepository.saveAndFlush(
+                        new User(
+                                "v3creator@example.com",
+                                "v3creator",
+                                "Creator",
+                                "{bcrypt}$2a$10$dummyhash",
+                                "UTC",
+                                "24H",
+                                now,
+                                now));
+        User invitee =
+                userRepository.saveAndFlush(
+                        new User(
+                                "v3invitee@example.com",
+                                "v3invitee",
+                                "Invitee",
+                                "{bcrypt}$2a$10$dummyhash",
+                                "UTC",
+                                "24H",
+                                now,
+                                now));
+        Group group = groupRepository.saveAndFlush(new Group(creator, "Proyecto", false, now, now));
+        groupMembershipRepository.saveAndFlush(new GroupMembership(group, creator, "CREATOR", now));
+
+        assertThat(groupMembershipRepository.countMembersByGroupIdIn(List.of(group.getId())))
+                .hasSize(1)
+                .first()
+                .satisfies(p -> assertThat(p.getMemberCount()).isEqualTo(1L));
+
+        GroupInvitation invitation =
+                groupInvitationRepository.saveAndFlush(
+                        new GroupInvitation(
+                                group,
+                                creator,
+                                invitee,
+                                GroupInvitationStatus.PENDING,
+                                now,
+                                now.plusSeconds(86_400),
+                                null));
+        assertThat(invitation.getId()).isNotNull();
+        assertThat(
+                        groupInvitationRepository.findPendingByGroupIdAndInviteeId(
+                                group.getId(), invitee.getId()))
+                .isPresent();
+
+        // Too early -> 0 rows updated
+        assertThat(groupInvitationRepository.expireIfPendingAndDue(invitation.getId(), now))
+                .isZero();
+        // Due -> exactly 1 row updated; repeat -> 0 rows updated
+        Instant afterExpiry = now.plusSeconds(86_401);
+        assertThat(groupInvitationRepository.expireIfPendingAndDue(invitation.getId(), afterExpiry))
+                .isEqualTo(1);
+        assertThat(groupInvitationRepository.expireIfPendingAndDue(invitation.getId(), afterExpiry))
+                .isZero();
+
+        Notification notification =
+                notificationRepository.saveAndFlush(
+                        new Notification(
+                                invitee,
+                                NotificationEventType.INVITATION_RECEIVED,
+                                "Has sido invitado",
+                                false,
+                                invitation.getId(),
+                                now));
+        assertThat(notification.getReferenceId()).isEqualTo(invitation.getId());
     }
 
     @Test

@@ -15,6 +15,7 @@ public final class NotificationMapper {
                 notification.getEventType().name(),
                 notification.getContent(),
                 notification.isRead(),
+                notification.getReferenceId(),
                 notification.getCreatedAt());
     }
 }

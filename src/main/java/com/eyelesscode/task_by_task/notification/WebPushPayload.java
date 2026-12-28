@@ -10,4 +10,17 @@ public record WebPushPayload(
         String body,
         Long taskId,
         Long groupId,
-        Instant createdAt) {}
+        Long referenceId,
+        Instant createdAt) {
+
+    public WebPushPayload(
+            Long notificationId,
+            String eventType,
+            String title,
+            String body,
+            Long taskId,
+            Long groupId,
+            Instant createdAt) {
+        this(notificationId, eventType, title, body, taskId, groupId, taskId, createdAt);
+    }
+}

@@ -209,6 +209,7 @@ public class ReminderNotificationJobService {
                         content,
                         task.getId(),
                         task.getGroup().getId(),
+                        task.getId(),
                         now);
 
         List<WebPushDeliveryDispatcher.SubscriptionSnapshot> snapshots =
