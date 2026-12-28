@@ -8,6 +8,7 @@ import com.eyelesscode.task_by_task.user.User;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -171,5 +172,65 @@ class NotificationContentFormatterTest {
                         ReminderOffset.HOURS_6,
                         "24H");
         assertThat(truncated).hasSize(500).endsWith("...");
+    }
+
+    @Test
+    @DisplayName(
+            "Formats all 14 collaborative events in Spanish, GROUP_DELETED 0/1/N tasks, line"
+                    + " breaks and <= 500 chars (COL-REQ-01, RNF-14)")
+    void formatsAllCollaborativeEventsInSpanish() {
+        assertThat(NotificationContentFormatter.INVITATION_PUSH_NOTIFICATION_TITLE)
+                .isEqualTo("Invitación a grupo");
+        assertThat(NotificationContentFormatter.TASK_ASSIGNED_PUSH_NOTIFICATION_TITLE)
+                .isEqualTo("Nueva tarea asignada");
+
+        assertThat(formatter.formatInvitationReceivedContent("Ana", "Equipo\nA"))
+                .isEqualTo("Ana te ha invitado a unirte al grupo \"Equipo A\".");
+        assertThat(formatter.formatInvitationAcceptedContent("Luis", "Equipo A"))
+                .isEqualTo("Luis aceptó tu invitación y se unió al grupo \"Equipo A\".");
+        assertThat(formatter.formatInvitationRejectedContent("Luis", "Equipo A"))
+                .isEqualTo("Luis rechazó tu invitación al grupo \"Equipo A\".");
+        assertThat(formatter.formatInvitationExpiredContent("Luis", "Equipo A"))
+                .isEqualTo("La invitación para Luis al grupo \"Equipo A\" ha expirado.");
+        assertThat(formatter.formatMemberJoinedContent("Luis", "Equipo A"))
+                .isEqualTo("Luis se ha unido al grupo \"Equipo A\".");
+        assertThat(formatter.formatMemberLeftContent("Luis", "Equipo A"))
+                .isEqualTo("Luis ha salido del grupo \"Equipo A\".");
+        assertThat(formatter.formatMemberKickedContent("Equipo A"))
+                .isEqualTo("Has sido expulsado del grupo \"Equipo A\".");
+        assertThat(formatter.formatRoleChangedContent("Equipo A", "MANAGER"))
+                .isEqualTo("Tu rol en el grupo \"Equipo A\" ha cambiado a Gestor.");
+        assertThat(formatter.formatRoleChangedContent("Equipo A", "VISITOR"))
+                .isEqualTo("Tu rol en el grupo \"Equipo A\" ha cambiado a Visitante.");
+        assertThat(formatter.formatTaskAssignedContent("Ana", "Diseño", "Equipo A"))
+                .isEqualTo("Ana te asignó la tarea \"Diseño\" en el grupo \"Equipo A\".");
+        assertThat(formatter.formatTaskUnassignedContent("Diseño", "Equipo A"))
+                .isEqualTo("La tarea \"Diseño\" del grupo \"Equipo A\" ya no está asignada a ti.");
+        assertThat(formatter.formatTaskCompletionChangedContent("Ana", "Diseño", "Equipo A", true))
+                .isEqualTo("Ana completó tu tarea asignada \"Diseño\" en el grupo \"Equipo A\".");
+        assertThat(formatter.formatTaskCompletionChangedContent("Ana", "Diseño", "Equipo A", false))
+                .isEqualTo("Ana reabrió tu tarea asignada \"Diseño\" en el grupo \"Equipo A\".");
+        assertThat(formatter.formatTaskUpdatedContent("Ana", "Diseño", "Equipo A"))
+                .isEqualTo("Ana actualizó tu tarea asignada \"Diseño\" en el grupo \"Equipo A\".");
+        assertThat(formatter.formatTaskDeletedContent("Ana", "Diseño", "Equipo A"))
+                .isEqualTo("Ana eliminó tu tarea asignada \"Diseño\" del grupo \"Equipo A\".");
+
+        // GROUP_DELETED selective task details (0, 1, N)
+        assertThat(formatter.formatGroupDeletedContent("Equipo A", List.of()))
+                .isEqualTo("El grupo compartido \"Equipo A\" fue eliminado.")
+                .doesNotContain("tarea");
+        assertThat(formatter.formatGroupDeletedContent("Equipo A", List.of("Informe")))
+                .isEqualTo(
+                        "El grupo compartido \"Equipo A\" fue eliminado. Tu tarea asignada"
+                                + " afectada fue: \"Informe\".");
+        assertThat(formatter.formatGroupDeletedContent("Equipo A", List.of("T1", "T2")))
+                .isEqualTo(
+                        "El grupo compartido \"Equipo A\" fue eliminado. Tus 2 tareas asignadas"
+                                + " afectadas fueron: \"T1\", \"T2\".");
+
+        // Safe truncation <= 500 chars
+        assertThat(formatter.formatTaskAssignedContent("Ana", "Z".repeat(600), "Equipo A"))
+                .hasSize(500)
+                .endsWith("...");
     }
 }

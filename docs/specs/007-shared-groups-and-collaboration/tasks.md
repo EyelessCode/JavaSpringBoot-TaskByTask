@@ -40,7 +40,7 @@
     - Actualizar `ApplicationIntegrationTest` para verificar Flyway V3, tabla `group_invitations` y columna `notifications.reference_id` con `ddl-auto=validate`.
   - **Criterio de finalización (Done when):** `./mvnw spotless:check compile test-compile` y `./mvnw test -Dtest=ApplicationIntegrationTest,NotificationCenterIntegrationTest,DueNotificationJobServiceTest,ReminderNotificationJobServiceTest` pasan al 100%.
 
-- [ ] **T2: Puertos desacoplados (`CollaborationNotificationPort`, `GroupInvitationSchedulePort`), formateo español de eventos `RF-30` y Web Push `AFTER_COMMIT`**
+- [x] **T2: Puertos desacoplados (`CollaborationNotificationPort`, `GroupInvitationSchedulePort`), formateo español de eventos `RF-30` y Web Push `AFTER_COMMIT`**
   - **Requisitos cubiertos:** `COL-REQ-01`, `COL-REQ-05`, `INV-REQ-06`, `RNF-14`, `EC-13`.
   - **Archivos a crear/modificar:**
     - `src/main/java/com/eyelesscode/task_by_task/shared/notification/CollaborationNotificationPort.java`
