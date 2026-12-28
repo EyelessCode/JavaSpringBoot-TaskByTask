@@ -133,7 +133,7 @@
     - Ampliar `NotificationContentFormatterTest`, crear `TaskNotificationRecipientResolverTest`, `ReminderNotificationJobServiceTest`, `ReminderNotificationDeliveryIntegrationTest` (Testcontainers + `HttpServer` local + descifrado RFC 8291 + limpieza `404`/`410` + tolerancia `5xx`/VAPID off) y `ReminderSchedulerIntegrationTest` (`db-scheduler.enabled=true`, `polling-interval=200ms`, `@DirtiesContext(AFTER_CLASS)` + `Awaitility`).
   - **Criterio de finalización (Done when):** `./mvnw spotless:check compile test-compile` y `./mvnw test -Dtest=NotificationContentFormatterTest,TaskNotificationRecipientResolverTest,DueNotificationJobServiceTest,ReminderNotificationJobServiceTest,DueNotificationDeliveryIntegrationTest,ReminderNotificationDeliveryIntegrationTest,NotificationSchedulerIntegrationTest,ReminderSchedulerIntegrationTest` pasan al 100%.
 
-- [ ] **T7: Contrato OpenAPI 3 (`OpenApiConfig`, `OpenApiContractIntegrationTest`)**
+- [x] **T7: Contrato OpenAPI 3 (`OpenApiConfig`, `OpenApiContractIntegrationTest`)**
   - **Requisitos cubiertos:** `SRM-REQ-01` a `SRM-REQ-04`, contrato OpenAPI 3 en español (`HRD-REQ-17`..`19`).
   - **Archivos a modificar:**
     - `src/main/java/com/eyelesscode/task_by_task/shared/config/OpenApiConfig.java`

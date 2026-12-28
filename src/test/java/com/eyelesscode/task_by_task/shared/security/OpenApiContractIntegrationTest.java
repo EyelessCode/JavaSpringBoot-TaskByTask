@@ -41,11 +41,13 @@ class OpenApiContractIntegrationTest extends AbstractIntegrationTest {
         // 1. Metadatos OpenAPI 3 en español
         assertThat(root.path("openapi").asString()).startsWith("3.");
         assertThat(root.path("info").path("title").asString()).isEqualTo("Task by Task API");
-        assertThat(root.path("info").path("version").asString()).isEqualTo("1.0.0-mvp");
+        assertThat(root.path("info").path("version").asString()).isEqualTo("1.1.0");
         assertThat(root.path("info").path("description").asString())
                 .contains("SESSION")
                 .contains("X-XSRF-TOKEN")
-                .contains("09:00 AM");
+                .contains("09:00 AM")
+                .contains("subtareas")
+                .contains("recordatorios previos");
 
         // 2. Esquemas de seguridad (sessionCookie + csrfToken)
         JsonNode securitySchemes = root.path("components").path("securitySchemes");
@@ -121,6 +123,11 @@ class OpenApiContractIntegrationTest extends AbstractIntegrationTest {
                         "/api/v1/tasks/{taskId}/tags/{tagId}",
                         "/api/v1/tasks/{taskId}/move",
                         "/api/v1/tasks/{taskId}/copy",
+                        "/api/v1/tasks/{taskId}/subtasks",
+                        "/api/v1/tasks/{taskId}/subtasks/{subtaskId}",
+                        "/api/v1/tasks/{taskId}/subtasks/{subtaskId}/completion",
+                        "/api/v1/tasks/{taskId}/reminders",
+                        "/api/v1/tasks/{taskId}/reminders/{offset}",
                         "/api/v1/notifications/push/vapid-public-key",
                         "/api/v1/notifications/push/subscriptions",
                         "/api/v1/notifications/push/subscriptions/{subscriptionId}",
@@ -135,7 +142,6 @@ class OpenApiContractIntegrationTest extends AbstractIntegrationTest {
                 List.of(
                         "invitation",
                         "member",
-                        "subtask",
                         "comment",
                         "attachment",
                         "priority",
@@ -235,7 +241,9 @@ class OpenApiContractIntegrationTest extends AbstractIntegrationTest {
                         "/api/v1/groups/{groupId}",
                         "/api/v1/tasks/{taskId}",
                         "/api/v1/groups/{groupId}/tasks",
-                        "/api/v1/groups/{groupId}/tags")) {
+                        "/api/v1/groups/{groupId}/tags",
+                        "/api/v1/tasks/{taskId}/subtasks",
+                        "/api/v1/tasks/{taskId}/reminders")) {
             assertThat(paths.path(ownershipGet).path("get").path("responses").has("403"))
                     .as("GET %s debe documentar 403 por ownership", ownershipGet)
                     .isTrue();
