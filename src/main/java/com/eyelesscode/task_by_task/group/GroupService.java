@@ -15,6 +15,8 @@ import com.eyelesscode.task_by_task.user.User;
 import com.eyelesscode.task_by_task.user.UserRepository;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -30,6 +32,7 @@ public class GroupService {
 
     private final GroupRepository groupRepository;
     private final GroupMembershipRepository groupMembershipRepository;
+    private final GroupAuthorizationService groupAuthorizationService;
     private final UserRepository userRepository;
     private final DateTimeProvider dateTimeProvider;
     private final KeysetCursorCodec keysetCursorCodec;
@@ -38,12 +41,14 @@ public class GroupService {
     public GroupService(
             GroupRepository groupRepository,
             GroupMembershipRepository groupMembershipRepository,
+            GroupAuthorizationService groupAuthorizationService,
             UserRepository userRepository,
             DateTimeProvider dateTimeProvider,
             KeysetCursorCodec keysetCursorCodec,
             JdbcTemplate jdbcTemplate) {
         this.groupRepository = groupRepository;
         this.groupMembershipRepository = groupMembershipRepository;
+        this.groupAuthorizationService = groupAuthorizationService;
         this.userRepository = userRepository;
         this.dateTimeProvider = dateTimeProvider;
         this.keysetCursorCodec = keysetCursorCodec;
@@ -68,16 +73,8 @@ public class GroupService {
     @Transactional(readOnly = true)
     public GroupResponse getGroup(Long groupId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        Group group =
-                groupRepository
-                        .findById(groupId)
-                        .orElseThrow(() -> new ResourceNotFoundException("Grupo no encontrado"));
-
-        if (!group.getCreator().getId().equals(userId)) {
-            throw new AccessDeniedException("No tiene permisos para realizar esta acción");
-        }
-
-        return GroupMapper.toResponse(group);
+        GroupAccessContext ctx = groupAuthorizationService.requireMember(groupId, userId);
+        return GroupMapper.toResponse(ctx.group(), ctx.memberCount(), ctx.role());
     }
 
     @Transactional(readOnly = true)
@@ -89,13 +86,13 @@ public class GroupService {
         Long userId = SecurityUtils.getCurrentUserId();
         Pageable pageable = PageRequest.of(0, limit + 1);
 
-        List<Group> groups;
+        List<GroupMembership> memberships;
         if (cursor == null) {
-            groups = groupRepository.findFirstPageByCreatorId(userId, pageable);
+            memberships = groupRepository.findFirstPageMembershipsByUserId(userId, pageable);
         } else {
             KeysetCursor.GroupCursor decoded = keysetCursorCodec.decodeGroupCursor(cursor);
-            groups =
-                    groupRepository.findNextPageByCreatorId(
+            memberships =
+                    groupRepository.findNextPageMembershipsByUserId(
                             userId,
                             decoded.isPersonal(),
                             decoded.createdAt(),
@@ -103,7 +100,31 @@ public class GroupService {
                             pageable);
         }
 
-        List<GroupResponse> responses = groups.stream().map(GroupMapper::toResponse).toList();
+        Map<Long, Integer> memberCountsByGroupId =
+                memberships.isEmpty()
+                        ? Map.of()
+                        : groupMembershipRepository
+                                .countMembersByGroupIdIn(
+                                        memberships.stream()
+                                                .map(m -> m.getGroup().getId())
+                                                .toList())
+                                .stream()
+                                .collect(
+                                        Collectors.toMap(
+                                                GroupMembershipRepository.GroupMemberCountProjection
+                                                        ::getGroupId,
+                                                p -> Math.toIntExact(p.getMemberCount())));
+
+        List<GroupResponse> responses =
+                memberships.stream()
+                        .map(
+                                m ->
+                                        GroupMapper.toResponse(
+                                                m.getGroup(),
+                                                memberCountsByGroupId.getOrDefault(
+                                                        m.getGroup().getId(), 1),
+                                                GroupRole.valueOf(m.getRole())))
+                        .toList();
         String nextCursor = null;
         if (responses.size() > limit) {
             GroupResponse last = responses.get(limit - 1);
@@ -118,20 +139,14 @@ public class GroupService {
     @Transactional
     public GroupResponse renameGroup(Long groupId, UpdateGroupRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        Group group =
-                groupRepository
-                        .findById(groupId)
-                        .orElseThrow(() -> new ResourceNotFoundException("Grupo no encontrado"));
-
-        if (!group.getCreator().getId().equals(userId)) {
-            throw new AccessDeniedException("No tiene permisos para realizar esta acción");
-        }
+        GroupAccessContext ctx = groupAuthorizationService.requireCreator(groupId, userId);
+        Group group = ctx.group();
 
         group.setName(request.name());
         group.setUpdatedAt(dateTimeProvider.now());
         Group savedGroup = groupRepository.save(group);
 
-        return GroupMapper.toResponse(savedGroup);
+        return GroupMapper.toResponse(savedGroup, ctx.memberCount(), ctx.role());
     }
 
     @Transactional

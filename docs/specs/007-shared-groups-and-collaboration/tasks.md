@@ -59,7 +59,7 @@
     - Ampliar `NotificationContentFormatterTest` cubriendo los 14 eventos y el truncamiento `<= 500`.
   - **Criterio de finalización (Done when):** `./mvnw spotless:check compile test-compile` y `./mvnw test -Dtest=NotificationContentFormatterTest` pasan al 100%.
 
-- [ ] **T3: `GroupAuthorizationService`, evolución aditiva de `GroupResponse` y visibilidad por membresía en `GET /api/v1/groups` (cero N+1)**
+- [x] **T3: `GroupAuthorizationService`, evolución aditiva de `GroupResponse` y visibilidad por membresía en `GET /api/v1/groups` (cero N+1)**
   - **Requisitos cubiertos:** `SHG-REQ-01`, `SHG-REQ-02`, `SHG-REQ-03`, `ROL-REQ-01`, `RNF-04`.
   - **Archivos a crear/modificar:**
     - `src/main/java/com/eyelesscode/task_by_task/group/GroupAccessContext.java`

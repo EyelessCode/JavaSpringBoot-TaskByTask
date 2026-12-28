@@ -42,8 +42,16 @@ class GroupMapperTest {
         assertThat(response.name()).isEqualTo("Universidad");
         assertThat(response.isPersonal()).isFalse();
         assertThat(response.creatorId()).isEqualTo(42L);
+        assertThat(response.type()).isEqualTo(GroupType.INDIVIDUAL);
+        assertThat(response.memberCount()).isEqualTo(1);
+        assertThat(response.currentUserRole()).isEqualTo(GroupRole.CREATOR);
         assertThat(response.createdAt()).isEqualTo(createdAt);
         assertThat(response.updatedAt()).isEqualTo(updatedAt);
+
+        GroupResponse sharedResponse = GroupMapper.toResponse(group, 3, GroupRole.MANAGER);
+        assertThat(sharedResponse.type()).isEqualTo(GroupType.SHARED);
+        assertThat(sharedResponse.memberCount()).isEqualTo(3);
+        assertThat(sharedResponse.currentUserRole()).isEqualTo(GroupRole.MANAGER);
     }
 
     @Test

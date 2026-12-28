@@ -18,9 +18,16 @@ public interface GroupRepository extends JpaRepository<Group, Long> {
     @Query("SELECT g FROM Group g JOIN FETCH g.creator WHERE g.id IN :ids")
     List<Group> findAllByIdInWithCreator(@Param("ids") Collection<Long> ids);
 
+    @Query("SELECT g FROM Group g JOIN FETCH g.creator WHERE g.id = :id")
+    Optional<Group> findByIdWithCreator(@Param("id") Long id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT g FROM Group g WHERE g.id = :id")
     Optional<Group> findByIdForUpdate(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT g FROM Group g JOIN FETCH g.creator WHERE g.id = :id")
+    Optional<Group> findByIdForUpdateWithCreator(@Param("id") Long id);
 
     @Query(
             """
@@ -50,6 +57,44 @@ public interface GroupRepository extends JpaRepository<Group, Long> {
             """)
     List<Group> findNextPageByCreatorId(
             @Param("creatorId") Long creatorId,
+            @Param("cursorIsPersonal") boolean cursorIsPersonal,
+            @Param("cursorCreatedAt") Instant cursorCreatedAt,
+            @Param("cursorId") Long cursorId,
+            Pageable pageable);
+
+    @Query(
+            """
+            SELECT m FROM GroupMembership m
+            JOIN FETCH m.group g
+            JOIN FETCH g.creator
+            WHERE m.user.id = :userId
+            ORDER BY g.isPersonal DESC, g.createdAt ASC, g.id ASC
+            """)
+    List<GroupMembership> findFirstPageMembershipsByUserId(
+            @Param("userId") Long userId, Pageable pageable);
+
+    @Query(
+            """
+            SELECT m FROM GroupMembership m
+            JOIN FETCH m.group g
+            JOIN FETCH g.creator
+            WHERE m.user.id = :userId
+              AND (
+                   (:cursorIsPersonal = true AND (
+                        g.isPersonal = false
+                        OR (g.isPersonal = true AND g.createdAt > :cursorCreatedAt)
+                        OR (g.isPersonal = true AND g.createdAt = :cursorCreatedAt AND g.id > :cursorId)
+                   ))
+                   OR
+                   (:cursorIsPersonal = false AND (
+                        (g.isPersonal = false AND g.createdAt > :cursorCreatedAt)
+                        OR (g.isPersonal = false AND g.createdAt = :cursorCreatedAt AND g.id > :cursorId)
+                   ))
+              )
+            ORDER BY g.isPersonal DESC, g.createdAt ASC, g.id ASC
+            """)
+    List<GroupMembership> findNextPageMembershipsByUserId(
+            @Param("userId") Long userId,
             @Param("cursorIsPersonal") boolean cursorIsPersonal,
             @Param("cursorCreatedAt") Instant cursorCreatedAt,
             @Param("cursorId") Long cursorId,
