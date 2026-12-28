@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -42,7 +43,14 @@ public class WebPushDeliveryDispatcher {
                 encryptionService,
                 webPushTransport,
                 pushSubscriptionRepository,
-                new TransactionTemplate(transactionManager));
+                requiresNewTemplate(transactionManager));
+    }
+
+    private static TransactionTemplate requiresNewTemplate(
+            PlatformTransactionManager transactionManager) {
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return template;
     }
 
     public WebPushDeliveryDispatcher(

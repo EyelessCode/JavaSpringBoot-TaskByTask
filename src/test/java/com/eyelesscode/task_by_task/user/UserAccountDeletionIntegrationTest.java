@@ -336,6 +336,143 @@ class UserAccountDeletionIntegrationTest extends AbstractIntegrationTest {
                 .isEqualTo(1);
     }
 
+    @Test
+    @DisplayName(
+            "EC-10 / RF-05: eliminar cuenta como creador y participante notifica GROUP_DELETED"
+                    + " selectivo, desasigna y revierte 2->1 con MEMBER_LEFT y limpia invitaciones")
+    void shouldHandleCollaborativeGroupsWhenDeletingAccount() throws Exception {
+        RegisteredUserSession deleting =
+                registerUser("col-del@example.com", "ColDelUser", "SecretPass123");
+        RegisteredUserSession withTask =
+                registerUser("col-with@example.com", "ColWithTask", "SecretPass123");
+        RegisteredUserSession withoutTask =
+                registerUser("col-without@example.com", "ColNoTask", "SecretPass123");
+        RegisteredUserSession otherCreator =
+                registerUser("col-owner@example.com", "ColOwner", "SecretPass123");
+
+        // 1. Shared group CREATED by deleting user (members: deleting, withTask, withoutTask)
+        Long createdSharedGroupId =
+                jdbcTemplate.queryForObject(
+                        "INSERT INTO groups (creator_id, name, is_personal) VALUES (?, 'Creado"
+                                + " Compartido', false) RETURNING id",
+                        Long.class,
+                        deleting.userId());
+        jdbcTemplate.update(
+                "INSERT INTO group_memberships (group_id, user_id, role) VALUES (?, ?, 'CREATOR'),"
+                        + " (?, ?, 'MANAGER'), (?, ?, 'VISITOR')",
+                createdSharedGroupId,
+                deleting.userId(),
+                createdSharedGroupId,
+                withTask.userId(),
+                createdSharedGroupId,
+                withoutTask.userId());
+        jdbcTemplate.update(
+                "INSERT INTO tasks (group_id, assigned_user_id, title, completed) VALUES (?, ?,"
+                        + " 'Reporte anual', false)",
+                createdSharedGroupId,
+                withTask.userId());
+        Long invId =
+                jdbcTemplate.queryForObject(
+                        "INSERT INTO group_invitations (group_id, inviter_id, invitee_id, status,"
+                                + " created_at, expires_at) VALUES (?, ?, ?, 'PENDING',"
+                                + " CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '24 hours')"
+                                + " RETURNING id",
+                        Long.class,
+                        createdSharedGroupId,
+                        deleting.userId(),
+                        otherCreator.userId());
+        jdbcTemplate.update(
+                "INSERT INTO scheduled_tasks (task_name, task_instance, execution_time, picked,"
+                        + " version) VALUES ('group-invitation-expiration', ?, CURRENT_TIMESTAMP,"
+                        + " FALSE, 1)",
+                "group-invitation-expire-" + invId);
+
+        // 2. Shared group where deleting user is VISITOR (members: otherCreator, deleting) ->
+        // reverts 2->1
+        Long joinedSharedGroupId =
+                jdbcTemplate.queryForObject(
+                        "INSERT INTO groups (creator_id, name, is_personal) VALUES (?, 'Grupo"
+                                + " Unido', false) RETURNING id",
+                        Long.class,
+                        otherCreator.userId());
+        jdbcTemplate.update(
+                "INSERT INTO group_memberships (group_id, user_id, role) VALUES (?, ?, 'CREATOR'),"
+                        + " (?, ?, 'VISITOR')",
+                joinedSharedGroupId,
+                otherCreator.userId(),
+                joinedSharedGroupId,
+                deleting.userId());
+        Long joinedTaskId =
+                jdbcTemplate.queryForObject(
+                        "INSERT INTO tasks (group_id, assigned_user_id, title, completed) VALUES"
+                                + " (?, ?, 'Tarea del que se va', false) RETURNING id",
+                        Long.class,
+                        joinedSharedGroupId,
+                        deleting.userId());
+
+        // Execute DELETE /api/v1/users/me
+        mockMvc.perform(
+                        delete("/api/v1/users/me")
+                                .cookie(deleting.sessionCookie())
+                                .with(csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"password\": \"SecretPass123\"}"))
+                .andExpect(status().isNoContent());
+
+        // Creator's shared group deleted; invitation job cleaned
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT COUNT(*) FROM groups WHERE id = ?",
+                                Integer.class,
+                                createdSharedGroupId))
+                .isZero();
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT COUNT(*) FROM scheduled_tasks WHERE task_instance = ?",
+                                Integer.class,
+                                "group-invitation-expire-" + invId))
+                .isZero();
+
+        // Selective GROUP_DELETED: withTask gets task title; withoutTask does not
+        String withTaskContent =
+                jdbcTemplate.queryForObject(
+                        "SELECT content FROM notifications WHERE user_id = ? AND event_type ="
+                                + " 'GROUP_DELETED'",
+                        String.class,
+                        withTask.userId());
+        assertThat(withTaskContent).contains("Reporte anual");
+
+        String withoutTaskContent =
+                jdbcTemplate.queryForObject(
+                        "SELECT content FROM notifications WHERE user_id = ? AND event_type ="
+                                + " 'GROUP_DELETED'",
+                        String.class,
+                        withoutTask.userId());
+        assertThat(withoutTaskContent).doesNotContain("tarea").doesNotContain("Reporte anual");
+
+        // Joined shared group preserved (reverted 2->1), task unassigned, creator notified
+        // MEMBER_LEFT
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT COUNT(*) FROM groups WHERE id = ?",
+                                Integer.class,
+                                joinedSharedGroupId))
+                .isEqualTo(1);
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT assigned_user_id FROM tasks WHERE id = ?",
+                                Long.class,
+                                joinedTaskId))
+                .isNull();
+        assertThat(
+                        jdbcTemplate.queryForObject(
+                                "SELECT COUNT(*) FROM notifications WHERE user_id = ? AND"
+                                        + " event_type = 'MEMBER_LEFT'",
+                                Integer.class,
+                                otherCreator.userId()))
+                .isEqualTo(1);
+    }
+
     private void insertReminderJob(String instance) {
         jdbcTemplate.update(
                 "INSERT INTO scheduled_tasks (task_name, task_instance, execution_time, picked,"

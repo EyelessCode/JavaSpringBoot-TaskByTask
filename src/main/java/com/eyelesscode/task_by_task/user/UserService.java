@@ -46,6 +46,7 @@ public class UserService {
     private final UserRepository userRepository;
     private final RecoveryCodeRepository recoveryCodeRepository;
     private final FindByIndexNameSessionRepository<? extends Session> sessionRepository;
+    private final UserAccountCollaborationPort userAccountCollaborationPort;
     private final PasswordEncoder passwordEncoder;
     private final DateTimeProvider dateTimeProvider;
     private final JdbcTemplate jdbcTemplate;
@@ -54,12 +55,14 @@ public class UserService {
             UserRepository userRepository,
             RecoveryCodeRepository recoveryCodeRepository,
             FindByIndexNameSessionRepository<? extends Session> sessionRepository,
+            UserAccountCollaborationPort userAccountCollaborationPort,
             PasswordEncoder passwordEncoder,
             DateTimeProvider dateTimeProvider,
             JdbcTemplate jdbcTemplate) {
         this.userRepository = userRepository;
         this.recoveryCodeRepository = recoveryCodeRepository;
         this.sessionRepository = sessionRepository;
+        this.userAccountCollaborationPort = userAccountCollaborationPort;
         this.passwordEncoder = passwordEncoder;
         this.dateTimeProvider = dateTimeProvider;
         this.jdbcTemplate = jdbcTemplate;
@@ -228,6 +231,8 @@ public class UserService {
                 """,
                 userId,
                 userId);
+
+        userAccountCollaborationPort.prepareUserAccountDeletion(userId, user.getDisplayName());
 
         Map<String, ? extends Session> userSessions =
                 sessionRepository.findByPrincipalName(String.valueOf(userId));

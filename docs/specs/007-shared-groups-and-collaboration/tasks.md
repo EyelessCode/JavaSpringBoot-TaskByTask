@@ -154,7 +154,7 @@
     - Escribir `UpdateTaskAssigneeRequestDeserializerTest`, actualizar `TaskNotificationRecipientResolverTest` y crear `TaskAssignmentIntegrationTest` (`EC-07`, `EC-08`, `EC-09`).
   - **Criterio de finalización (Done when):** `./mvnw spotless:check compile test-compile` y `./mvnw test -Dtest=UpdateTaskAssigneeRequestDeserializerTest,TaskNotificationRecipientResolverTest,TaskAssignmentIntegrationTest,DueNotificationJobServiceTest,ReminderNotificationJobServiceTest` pasan al 100%.
 
-- [ ] **T8: Eliminación de cuenta colaborativa (`RF-05`) y pruebas end-to-end de entrega Web Push colaborativa (`RF-27`)**
+- [x] **T8: Eliminación de cuenta colaborativa (`RF-05`) y pruebas end-to-end de entrega Web Push colaborativa (`RF-27`)**
   - **Requisitos cubiertos:** `COL-REQ-04`, `COL-REQ-05`, `SHG-REQ-06`, `EC-10`, `EC-13`.
   - **Archivos a crear/modificar:**
     - `src/main/java/com/eyelesscode/task_by_task/user/UserAccountCollaborationPort.java`
