@@ -41,13 +41,15 @@ class OpenApiContractIntegrationTest extends AbstractIntegrationTest {
         // 1. Metadatos OpenAPI 3 en español
         assertThat(root.path("openapi").asString()).startsWith("3.");
         assertThat(root.path("info").path("title").asString()).isEqualTo("Task by Task API");
-        assertThat(root.path("info").path("version").asString()).isEqualTo("1.1.0");
+        assertThat(root.path("info").path("version").asString()).isEqualTo("1.2.0");
         assertThat(root.path("info").path("description").asString())
                 .contains("SESSION")
                 .contains("X-XSRF-TOKEN")
                 .contains("09:00 AM")
                 .contains("subtareas")
-                .contains("recordatorios previos");
+                .contains("recordatorios previos")
+                .contains("grupos compartidos")
+                .contains("asignación de tareas");
 
         // 2. Esquemas de seguridad (sessionCookie + csrfToken)
         JsonNode securitySchemes = root.path("components").path("securitySchemes");
@@ -68,8 +70,12 @@ class OpenApiContractIntegrationTest extends AbstractIntegrationTest {
 
         assertThat(schemaNames)
                 .contains(
-                        "ProblemDetailResponse", "ValidationErrorDetail", "UpdateTaskPatchRequest")
-                .noneMatch(name -> name.startsWith("PatchField"));
+                        "ProblemDetailResponse",
+                        "ValidationErrorDetail",
+                        "UpdateTaskPatchRequest",
+                        "UpdateTaskAssigneePatchRequest")
+                .noneMatch(name -> name.startsWith("PatchField"))
+                .doesNotContain("UpdateTaskAssigneeRequest");
 
         JsonNode patchSchema = schemas.path("UpdateTaskPatchRequest");
         JsonNode patchProps = patchSchema.path("properties");
@@ -114,11 +120,20 @@ class OpenApiContractIntegrationTest extends AbstractIntegrationTest {
                         "/api/v1/users/me/recovery-codes/regenerate",
                         "/api/v1/groups",
                         "/api/v1/groups/{groupId}",
+                        "/api/v1/groups/{groupId}/members",
+                        "/api/v1/groups/{groupId}/members/{userId}/role",
+                        "/api/v1/groups/{groupId}/members/{userId}",
+                        "/api/v1/groups/{groupId}/members/me",
+                        "/api/v1/groups/{groupId}/invitations",
+                        "/api/v1/invitations",
+                        "/api/v1/invitations/{invitationId}/accept",
+                        "/api/v1/invitations/{invitationId}/reject",
                         "/api/v1/groups/{groupId}/tags",
                         "/api/v1/groups/{groupId}/tags/{tagId}",
                         "/api/v1/groups/{groupId}/tasks",
                         "/api/v1/tasks",
                         "/api/v1/tasks/{taskId}",
+                        "/api/v1/tasks/{taskId}/assignee",
                         "/api/v1/tasks/{taskId}/completion",
                         "/api/v1/tasks/{taskId}/tags/{tagId}",
                         "/api/v1/tasks/{taskId}/move",
@@ -140,8 +155,6 @@ class OpenApiContractIntegrationTest extends AbstractIntegrationTest {
         // 5. Cero rutas de Fase Posterior o funcionalidades excluidas
         List<String> forbiddenSegments =
                 List.of(
-                        "invitation",
-                        "member",
                         "comment",
                         "attachment",
                         "priority",
@@ -239,6 +252,8 @@ class OpenApiContractIntegrationTest extends AbstractIntegrationTest {
         for (String ownershipGet :
                 List.of(
                         "/api/v1/groups/{groupId}",
+                        "/api/v1/groups/{groupId}/members",
+                        "/api/v1/groups/{groupId}/invitations",
                         "/api/v1/tasks/{taskId}",
                         "/api/v1/groups/{groupId}/tasks",
                         "/api/v1/groups/{groupId}/tags",

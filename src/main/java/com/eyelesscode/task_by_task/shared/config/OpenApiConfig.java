@@ -38,6 +38,8 @@ public class OpenApiConfig {
     public static final String PROBLEM_DETAIL_SCHEMA_NAME = "ProblemDetailResponse";
     public static final String VALIDATION_ERROR_SCHEMA_NAME = "ValidationErrorDetail";
     public static final String UPDATE_TASK_PATCH_SCHEMA_NAME = "UpdateTaskPatchRequest";
+    public static final String UPDATE_TASK_ASSIGNEE_PATCH_SCHEMA_NAME =
+            "UpdateTaskAssigneePatchRequest";
 
     private static final String PROBLEM_JSON = "application/problem+json";
 
@@ -47,14 +49,14 @@ public class OpenApiConfig {
                 .info(
                         new Info()
                                 .title("Task by Task API")
-                                .version("1.1.0")
+                                .version("1.2.0")
                                 .description(
                                         """
-                                        API REST de Task by Task para gestionar tareas personales por grupos y etiquetas, subtareas de un solo nivel (RF-18), recordatorios previos fijos (RF-20), filtros combinados con paginación Keyset y notificaciones in-app / Web Push (VAPID RFC 8292).
+                                        API REST de Task by Task para gestionar tareas personales y colaborativas por grupos y etiquetas, subtareas de un solo nivel (RF-18), recordatorios previos fijos (RF-20), grupos compartidos (RF-08), roles cerrados (RF-09), invitaciones in-app con caducidad de 24 horas (RF-10), asignación de tareas (RF-19), filtros combinados con paginación Keyset y notificaciones in-app / Web Push (VAPID RFC 8292).
 
                                         - **Autenticación y CSRF:** Cookie `SESSION` (`HttpOnly`, `SameSite=Lax`) y cabecera `X-XSRF-TOKEN` obtenida mediante `GET /api/v1/auth/csrf` (cookie `XSRF-TOKEN`).
                                         - **Fechas y zonas horarias:** Los instantes se almacenan en UTC y la zona horaria del usuario se expresa como `ZoneId` IANA (ej. `America/Lima`, `UTC`). Las preferencias de hora soportan `24H` y `12H`.
-                                        - **Regla de vencimiento y avisos (RF-14, RF-28):** Las tareas solo con fecha (`yyyy-MM-dd`) disparan su aviso a las `09:00 AM` hora local del usuario, pero solo se consideran vencidas al finalizar el día (`23:59:59.999` hora local).
+                                        - **Regla de vencimiento y avisos (RF-14, RF-28):** Las tareas solo con fecha (`yyyy-MM-dd`) disparan su aviso a las `09:00 AM` hora local del usuario, pero solo se consideran vencidas al finalizar el día (`23:59:59.999` hora local). En grupos compartidos se notifica exclusivamente al usuario asignado (`RNF-20`).
                                         - **Subtareas y recordatorios previos (RF-18, RF-20):** Cada tarea admite hasta 25 subtareas de un solo nivel con sincronización bidireccional de completado, y hasta 5 recordatorios previos fijos (`MINUTES_15`, `MINUTES_30`, `HOURS_1`, `HOURS_6`, `DAYS_1`) exclusivos para tareas con fecha y hora.
                                         - **Errores:** Todas las respuestas de error siguen RFC 7807 (`application/problem+json`) en español.
                                         """))
@@ -98,6 +100,8 @@ public class OpenApiConfig {
             components.addSchemas(VALIDATION_ERROR_SCHEMA_NAME, buildValidationErrorSchema());
             components.addSchemas(PROBLEM_DETAIL_SCHEMA_NAME, buildProblemDetailSchema());
             components.addSchemas(UPDATE_TASK_PATCH_SCHEMA_NAME, buildUpdateTaskPatchSchema());
+            components.addSchemas(
+                    UPDATE_TASK_ASSIGNEE_PATCH_SCHEMA_NAME, buildUpdateTaskAssigneePatchSchema());
 
             if (components.getSchemas() != null) {
                 List<String> internalSchemas =
@@ -105,7 +109,8 @@ public class OpenApiConfig {
                                 .filter(
                                         name ->
                                                 name.startsWith("PatchField")
-                                                        || name.equals("UpdateTaskRequest"))
+                                                        || name.equals("UpdateTaskRequest")
+                                                        || name.equals("UpdateTaskAssigneeRequest"))
                                 .toList();
                 internalSchemas.forEach(components.getSchemas()::remove);
             }
@@ -129,6 +134,26 @@ public class OpenApiConfig {
                     jsonMedia.setSchema(
                             new Schema<>()
                                     .$ref("#/components/schemas/" + UPDATE_TASK_PATCH_SCHEMA_NAME));
+                }
+            }
+
+            PathItem assigneePath = openApi.getPaths().get("/api/v1/tasks/{taskId}/assignee");
+            if (assigneePath != null
+                    && assigneePath.getPatch() != null
+                    && assigneePath.getPatch().getRequestBody() != null
+                    && assigneePath.getPatch().getRequestBody().getContent() != null) {
+                MediaType jsonMedia =
+                        assigneePath
+                                .getPatch()
+                                .getRequestBody()
+                                .getContent()
+                                .get("application/json");
+                if (jsonMedia != null) {
+                    jsonMedia.setSchema(
+                            new Schema<>()
+                                    .$ref(
+                                            "#/components/schemas/"
+                                                    + UPDATE_TASK_ASSIGNEE_PATCH_SCHEMA_NAME));
                 }
             }
 
@@ -293,6 +318,23 @@ public class OpenApiConfig {
                         "dueDate", dueDateSchema,
                         "dueTime", dueTimeSchema,
                         "tags", tagsSchema));
+        return schema;
+    }
+
+    private static Schema<?> buildUpdateTaskAssigneePatchSchema() {
+        Schema<?> assignedUserIdSchema =
+                new IntegerSchema()
+                        .format("int64")
+                        .nullable(true)
+                        .description(
+                                "Identificador del miembro del grupo compartido asignado a la"
+                                        + " tarea (enviar null para desasignar; no puede omitirse)")
+                        .example(10);
+        ObjectSchema schema = new ObjectSchema();
+        schema.setDescription(
+                "Asignación, reasignación o desasignación de una tarea en un grupo compartido.");
+        schema.setRequired(List.of("assignedUserId"));
+        schema.setProperties(Map.of("assignedUserId", assignedUserIdSchema));
         return schema;
     }
 

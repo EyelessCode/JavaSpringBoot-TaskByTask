@@ -169,7 +169,7 @@
     - Crear `CollaborativeWebPushDeliveryIntegrationTest` (Testcontainers + `HttpServer` local + VAPID P-256 reales) verificando descifrado RFC 8291/VAPID RFC 8292 `AFTER_COMMIT` para `INVITATION_RECEIVED` (`taskId = null`, `referenceId = invitationId`) y `TASK_ASSIGNED`, auto-limpieza TX2 `404`/`410`, tolerancia a `500`/VAPID off (`EC-13`).
   - **Criterio de finalización (Done when):** `./mvnw spotless:check compile test-compile` y `./mvnw test -Dtest=UserAccountDeletionIntegrationTest,CollaborativeWebPushDeliveryIntegrationTest` pasan al 100%.
 
-- [ ] **T9: Contrato OpenAPI 3 `v1.2.0` (`OpenApiConfig` y `OpenApiContractIntegrationTest`)**
+- [x] **T9: Contrato OpenAPI 3 `v1.2.0` (`OpenApiConfig` y `OpenApiContractIntegrationTest`)**
   - **Requisitos cubiertos:** `COL-REQ-06`, `COL-REQ-07`, contrato OpenAPI 3 en español (`HRD-REQ-17`..`19`).
   - **Archivos a modificar:**
     - `src/main/java/com/eyelesscode/task_by_task/shared/config/OpenApiConfig.java`
