@@ -83,6 +83,14 @@ class OpenApiContractIntegrationTest extends AbstractIntegrationTest {
 
         assertThat(schemas.path("GroupTagResponse").path("properties").has("taskCount")).isTrue();
 
+        JsonNode createTaskProps = schemas.path("CreateTaskRequest").path("properties");
+        assertThat(createTaskProps.path("description").path("example").asString())
+                .isEqualTo("Incluir métricas del último trimestre");
+        assertThat(createTaskProps.path("tags").path("items").path("example").asString())
+                .isEqualTo("urgente");
+        assertThat(createTaskProps.path("subtasks").path("items").path("example").asString())
+                .isEqualTo("Revisar anexos del reporte");
+
         JsonNode patchSchema = schemas.path("UpdateTaskPatchRequest");
         JsonNode patchProps = patchSchema.path("properties");
         assertThat(patchProps.has("title")).isTrue();

@@ -4,6 +4,7 @@ import com.eyelesscode.task_by_task.tag.TagNameRules;
 import com.eyelesscode.task_by_task.task.ReminderOffset;
 import com.eyelesscode.task_by_task.task.SubtaskTitleRules;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -28,6 +29,7 @@ public record CreateTaskRequest(
                 String title,
         @Schema(
                         description = "Descripción opcional de la tarea (máx. 750 caracteres)",
+                        example = "Incluir métricas del último trimestre",
                         nullable = true)
                 @Size(
                         max = 750,
@@ -48,11 +50,14 @@ public record CreateTaskRequest(
                         nullable = true)
                 @JsonDeserialize(using = StrictLocalTimeDeserializer.class)
                 LocalTime dueTime,
-        @Schema(
-                        description =
-                                "Lista opcional de nombres de etiquetas (1 a 30 caracteres c/u,"
-                                        + " sin comas ni ';')",
-                        nullable = true)
+        @ArraySchema(
+                        arraySchema =
+                                @Schema(
+                                        description =
+                                                "Lista opcional de nombres de etiquetas (1 a 30"
+                                                        + " caracteres c/u, sin comas ni ';')",
+                                        nullable = true),
+                        schema = @Schema(example = "urgente"))
                 List<
                                 @NotBlank(message = TagNameRules.REQUIRED_MESSAGE) @Size(
                                         max = TagNameRules.MAX_LENGTH,
@@ -62,11 +67,14 @@ public record CreateTaskRequest(
                                         message = TagNameRules.DELIMITERS_MESSAGE)
                                 String>
                         tags,
-        @Schema(
-                        description =
-                                "Lista opcional de títulos de subtareas (máx. 25, 1 a 50"
-                                        + " caracteres c/u)",
-                        nullable = true)
+        @ArraySchema(
+                        arraySchema =
+                                @Schema(
+                                        description =
+                                                "Lista opcional de títulos de subtareas (máx. 25,"
+                                                        + " 1 a 50 caracteres c/u)",
+                                        nullable = true),
+                        schema = @Schema(example = "Revisar anexos del reporte"))
                 @Size(
                         max = SubtaskTitleRules.MAX_SUBTASKS_PER_TASK,
                         message = SubtaskTitleRules.MAX_COUNT_MESSAGE)
