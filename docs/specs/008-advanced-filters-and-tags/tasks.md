@@ -1,7 +1,7 @@
 # Lista de Tareas: 008-advanced-filters-and-tags (Filtros Avanzados, Vista de Resultados y Gestión de Etiquetas del Grupo)
 
 **Fase:** 008-advanced-filters-and-tags  
-**Estado:** approved  
+**Estado:** completed  
 **Fecha:** 2026-12-31  
 **Autor:** SDD Planner Agent  
 **Referencias:**
@@ -82,7 +82,7 @@
     - Actualizar `OpenApiContractIntegrationTest` para verificar versión `"1.3.0"`, operación `PATCH /api/v1/groups/{groupId}/tags/{tagId}`, parámetros `dateField`, `dateFrom`, `dateTo`, `tagIds` en `/api/v1/tasks` y `/api/v1/groups/{groupId}/tasks`, esquema `GroupTagResponse` con `taskCount`, `ProblemDetailResponse` en todos los `4xx`/`5xx`, y prohibición vigente de conceptos fuera de alcance (`recurring`, `priority`, `comment`, `oauth`, etc.).
   - **Criterio de finalización (Done when):** `./mvnw spotless:check compile test-compile` y `./mvnw test -Dtest=OpenApiContractIntegrationTest,ProdProfileIntegrationTest` pasan al 100%.
 
-- [ ] **T6: Verificación integral, formato Spotless, regresión completa del proyecto y cierre documental**
+- [x] **T6: Verificación integral, formato Spotless, regresión completa del proyecto y cierre documental**
   - **Requisitos cubiertos:** Todos (`FLT-REQ-01`..`10`, `GTM-REQ-01`..`04`, `EC-01`..`12`), Constitución Principios 1 a 6.
   - **Archivos a modificar/verificar:**
     - `docs/specs/008-advanced-filters-and-tags/plan.md` (`**Estado:** completed`)
