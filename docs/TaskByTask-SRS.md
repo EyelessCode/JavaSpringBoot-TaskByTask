@@ -1,8 +1,8 @@
 # Especificación de Requisitos de Software (SRS)
 
 **Nombre del Proyecto:** Task by Task  
-**Versión:** 1.3  
-**Fecha:** 27/12/2026  
+**Versión:** 1.4  
+**Fecha:** 30/12/2026  
 **Autores:** Cristhian  
 **Organización / Cliente:** Proyecto personal de portafolio  
 
@@ -16,6 +16,7 @@
 | 1.1 | 15/12/2026 | Cristhian | Evolución estructural de la vista de grupos (`RF-24`, `UI-02`) de cuadrícula rígida a panel lateral de grupos y lienzo principal de lista limpia; ajuste de redacción en `RF-22` ("elemento de la tarea"); soporte de tema claro y oscuro en `UI-01` respetando SVD 3.3. |
 | 1.2 | 27/12/2026 | Cristhian | Ampliación de `UI-02` para permitir contraer y expandir visualmente cada sección de grupo en el lienzo principal bajo demanda, sin alterar los filtros activos ni los datos del backend. |
 | 1.3 | 27/12/2026 | Cristhian | Incorporación de `UI-08` para documentar la persistencia local en el navegador del tema visual, los filtros activos del espacio de trabajo y las secciones de grupo contraídas por usuario; adición del detalle de contracción/expansión bajo demanda y autoexpansión al crear tareas en `RF-24`. |
+| 1.4 | 30/12/2026 | Cristhian | Ampliación de `UI-08` para incluir la persistencia local por usuario del estado expandido de las listas de subtareas (`expandedSubtaskTaskIds`) en `tbt:v1:workspace-filters`, conservándolo entre contracciones de grupo y recargas con depuración automática de referencias obsoletas y limpieza al eliminar la cuenta (`RF-05`). |
 
 ---
 
@@ -45,7 +46,7 @@
 ## 1. Introducción
 
 ### 1.1 Propósito
-Este documento especifica los requisitos de software de **Task by Task**, versión 1.3 del análisis. Está dirigido al autor y desarrollador del proyecto, a quien lo evalúe como portafolio, y a quien diseñe, implemente o pruebe el sistema. Cada requisito está marcado con su **fase**:
+Este documento especifica los requisitos de software de **Task by Task**, versión 1.4 del análisis. Está dirigido al autor y desarrollador del proyecto, a quien lo evalúe como portafolio, y a quien diseñe, implemente o pruebe el sistema. Cada requisito está marcado con su **fase**:
 
 - **MVP:** se implementa en la versión inicial.
 - **Posterior:** está definido y aprobado, pero se implementa en versiones posteriores.
@@ -644,7 +645,7 @@ Task by Task es un sistema **independiente**, accesible desde el navegador. No r
 - **UI-05:** las funciones propias de grupos compartidos (miembros, roles, asignación, invitar) **no aparecen** en grupos individuales, ni la opción de invitar cuando el grupo está lleno.
 - **UI-06:** las acciones destructivas (eliminar grupo, cuenta o etiqueta del grupo) piden confirmación y advierten sus consecuencias.
 - **UI-07:** el formato de hora (24 h por defecto, o 12 h) se aplica a toda la plataforma según la preferencia del usuario.
-- **UI-08:** las preferencias locales de interfaz se conservan en el navegador entre recargas: el tema visual (claro/oscuro, con detección inicial de la preferencia del sistema operativo) y, de forma aislada por usuario, los filtros activos del espacio de trabajo (filtro principal de estado y grupos seleccionados) junto con las secciones de grupo contraídas. Las referencias a grupos eliminados se depuran automáticamente, las preferencias del usuario se limpian al eliminar la cuenta (RF-05) y la búsqueda por título permanece efímera (no se persiste entre recargas).
+- **UI-08:** las preferencias locales de interfaz se conservan en el navegador entre recargas: el tema visual (claro/oscuro, con detección inicial de la preferencia del sistema operativo) y, de forma aislada por usuario, los filtros activos del espacio de trabajo (filtro principal de estado y grupos seleccionados) junto con las secciones de grupo contraídas. Adicionalmente, las listas de subtareas expandidas por tarea (`expandedSubtaskTaskIds`) se persisten por usuario en `tbt:v1:workspace-filters` entre contracciones de grupo y recargas, depurando automáticamente referencias obsoletas y limpiándose al eliminar la cuenta (RF-05). Las referencias a grupos eliminados se depuran automáticamente, las preferencias del usuario se limpian al eliminar la cuenta (RF-05) y la búsqueda por título permanece efímera (no se persiste entre recargas).
 
 #### 3.2.2 Interfaces de Software
 - **Notificaciones del navegador:** mecanismo estándar del navegador para los avisos (RF-27). Su comportamiento depende del navegador y del sistema operativo.
