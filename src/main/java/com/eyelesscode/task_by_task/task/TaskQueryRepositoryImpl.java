@@ -21,29 +21,55 @@ public class TaskQueryRepositoryImpl implements TaskQueryRepository {
     }
 
     @Override
-    public List<Task> findTasksByKeyset(
-            Long creatorId,
-            List<Long> groupIds,
-            TaskStatusFilter status,
-            String searchPattern,
-            KeysetCursor.TaskCursor cursor,
-            int limit) {
+    public List<Task> findTasksByKeyset(TaskListFilter filter) {
+        TaskStatusFilter status = filter.status();
+        KeysetCursor.TaskCursor cursor = filter.cursor();
+        TaskDateFilter dateFilter = filter.dateFilter();
+
         StringBuilder jpql =
                 new StringBuilder(
                         "SELECT t FROM Task t JOIN FETCH t.group g WHERE EXISTS ("
                                 + "SELECT 1 FROM GroupMembership m WHERE m.group = g AND m.user.id"
                                 + " = :memberUserId) ");
 
-        if (groupIds != null && !groupIds.isEmpty()) {
+        if (!filter.groupIds().isEmpty()) {
             jpql.append("AND g.id IN :groupIds ");
+        }
+        if (filter.resultView()) {
+            jpql.append(
+                    "AND (t.assignedUser.id = :memberUserId OR (SELECT COUNT(gm.id) FROM"
+                            + " GroupMembership gm WHERE gm.group = g) = 1) ");
+        }
+        if (!filter.tagIds().isEmpty()) {
+            jpql.append(
+                    "AND EXISTS (SELECT 1 FROM TaskTag tt WHERE tt.task = t AND tt.tag.id IN"
+                            + " :tagIds) ");
         }
         if (status == TaskStatusFilter.PENDING) {
             jpql.append("AND t.completed = false ");
         } else if (status == TaskStatusFilter.COMPLETED) {
             jpql.append("AND t.completed = true ");
         }
-        if (searchPattern != null) {
+        if (filter.searchPattern() != null) {
             jpql.append("AND LOWER(t.title) LIKE :searchPattern ESCAPE '!' ");
+        }
+        if (dateFilter != null) {
+            if (dateFilter.field() == TaskDateField.CREATED) {
+                if (dateFilter.createdFromInclusive() != null) {
+                    jpql.append("AND t.createdAt >= :createdFrom ");
+                }
+                if (dateFilter.createdToExclusive() != null) {
+                    jpql.append("AND t.createdAt < :createdTo ");
+                }
+            } else {
+                jpql.append("AND t.dueDate IS NOT NULL ");
+                if (dateFilter.dueFromInclusive() != null) {
+                    jpql.append("AND t.dueDate >= :dueFrom ");
+                }
+                if (dateFilter.dueToInclusive() != null) {
+                    jpql.append("AND t.dueDate <= :dueTo ");
+                }
+            }
         }
         if (cursor != null) {
             String sameCompletedSeek = buildSameCompletedSeek(cursor);
@@ -63,13 +89,33 @@ public class TaskQueryRepositoryImpl implements TaskQueryRepository {
                         + " t.createdAt ASC, t.id ASC");
 
         TypedQuery<Task> query = entityManager.createQuery(jpql.toString(), Task.class);
-        query.setParameter("memberUserId", creatorId);
+        query.setParameter("memberUserId", filter.memberUserId());
 
-        if (groupIds != null && !groupIds.isEmpty()) {
-            query.setParameter("groupIds", groupIds);
+        if (!filter.groupIds().isEmpty()) {
+            query.setParameter("groupIds", filter.groupIds());
         }
-        if (searchPattern != null) {
-            query.setParameter("searchPattern", searchPattern);
+        if (!filter.tagIds().isEmpty()) {
+            query.setParameter("tagIds", filter.tagIds());
+        }
+        if (filter.searchPattern() != null) {
+            query.setParameter("searchPattern", filter.searchPattern());
+        }
+        if (dateFilter != null) {
+            if (dateFilter.field() == TaskDateField.CREATED) {
+                if (dateFilter.createdFromInclusive() != null) {
+                    query.setParameter("createdFrom", dateFilter.createdFromInclusive());
+                }
+                if (dateFilter.createdToExclusive() != null) {
+                    query.setParameter("createdTo", dateFilter.createdToExclusive());
+                }
+            } else {
+                if (dateFilter.dueFromInclusive() != null) {
+                    query.setParameter("dueFrom", dateFilter.dueFromInclusive());
+                }
+                if (dateFilter.dueToInclusive() != null) {
+                    query.setParameter("dueTo", dateFilter.dueToInclusive());
+                }
+            }
         }
         if (cursor != null) {
             if (!(status == TaskStatusFilter.ALL && !cursor.completed())) {
@@ -85,7 +131,7 @@ public class TaskQueryRepositoryImpl implements TaskQueryRepository {
             }
         }
 
-        query.setMaxResults(limit + 1);
+        query.setMaxResults(filter.limit() + 1);
         return query.getResultList();
     }
 

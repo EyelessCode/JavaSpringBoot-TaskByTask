@@ -28,7 +28,7 @@
     - Escribir `TaskDateFilterTest` cubriendo los 5 pasos de `FLT-REQ-04` (incluido `dateField=CREATED` con `dateFrom` futura `> dateTo`), fronteras de zona horaria (`America/Bogota`, `Europe/Madrid`), días DST de 23 h y 25 h (`EC-01`), fecha futura según `userZone` (`EC-02`), rangos abiertos y de un día (`EC-03`).
   - **Criterio de finalización (Done when):** `./mvnw spotless:check compile test-compile` y `./mvnw test -Dtest=TaskDateFilterTest` pasan al 100%.
 
-- [ ] **T2: Filtros avanzados `RF-26`, Vista de resultados y cadena de precedencia de 7 pasos (`TaskQueryRepositoryImpl`, `TaskService`, `TaskController`)**
+- [x] **T2: Filtros avanzados `RF-26`, Vista de resultados y cadena de precedencia de 7 pasos (`TaskQueryRepositoryImpl`, `TaskService`, `TaskController`)**
   - **Requisitos cubiertos:** `FLT-REQ-01` a `FLT-REQ-10`, `EC-01` a `EC-09`, `RNF-04`, `RNF-07`, `RNF-14`.
   - **Archivos a crear/modificar:**
     - `src/main/java/com/eyelesscode/task_by_task/task/TaskQueryRepository.java`

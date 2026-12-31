@@ -16,7 +16,9 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.time.LocalDate;
 import java.util.List;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -242,52 +244,32 @@ public class TaskController {
             description =
                     "Orden fijo: `completed ASC` (en `ALL`), `dueDate ASC NULLS LAST`, `dueTime"
                             + " ASC NULLS LAST`, `createdAt ASC`, `id ASC`. Permite filtrar por"
-                            + " múltiples `groupIds`, estado (`PENDING`, `COMPLETED`, `ALL`) y"
-                            + " búsqueda parcial insensible a mayúsculas sobre el título.")
+                            + " múltiples `groupIds`, estado (`PENDING`, `COMPLETED`, `ALL`),"
+                            + " búsqueda parcial insensible a mayúsculas sobre el título, rangos"
+                            + " de fecha (`dateField`, `dateFrom`, `dateTo`) y etiquetas (`tagIds`"
+                            + " con semántica OR, solo cuando se selecciona exactamente 1 grupo)."
+                            + " Sin `groupIds` y con búsqueda o filtro de fecha activo aplica"
+                            + " Vista de resultados (grupos individuales completos + solo tareas"
+                            + " asignadas al usuario en grupos compartidos).")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "Listado paginado de tareas"),
         @ApiResponse(responseCode = "400", description = "Cursor, límite o filtro inválido"),
-        @ApiResponse(responseCode = "401", description = "Usuario no autenticado")
+        @ApiResponse(responseCode = "401", description = "Usuario no autenticado"),
+        @ApiResponse(
+                responseCode = "403",
+                description = "Acceso denegado a alguno de los grupos o etiquetas"),
+        @ApiResponse(responseCode = "404", description = "Grupo o etiqueta no encontrada")
     })
     public ResponseEntity<KeysetPage<TaskResponse>> listTasks(
             @Parameter(description = "Lista opcional de IDs de grupos a incluir")
                     @RequestParam(required = false)
                     List<Long> groupIds,
             @Parameter(
-                            description = "Filtro de estado de tareas (PENDING, COMPLETED, ALL)",
-                            example = "PENDING")
-                    @RequestParam(defaultValue = "PENDING")
-                    TaskStatusFilter status,
-            @Parameter(
                             description =
-                                    "Búsqueda parcial insensible a mayúsculas sobre el título de la"
-                                            + " tarea")
+                                    "Lista opcional de IDs de etiquetas (OR; requiere exactamente 1"
+                                            + " grupo)")
                     @RequestParam(required = false)
-                    String search,
-            @Parameter(description = "Cursor opaco Base64URL de la página anterior")
-                    @RequestParam(required = false)
-                    String cursor,
-            @Parameter(description = "Cantidad máxima de elementos por página (1 a 50)")
-                    @RequestParam(defaultValue = "20")
-                    int limit) {
-        return ResponseEntity.ok(taskService.listTasks(groupIds, status, search, cursor, limit));
-    }
-
-    @GetMapping("/groups/{groupId}/tasks")
-    @SecurityRequirements({@SecurityRequirement(name = OpenApiConfig.SECURITY_SESSION_COOKIE)})
-    @Operation(summary = "Listar tareas de un grupo específico con paginación Keyset y filtros")
-    @ApiResponses({
-        @ApiResponse(responseCode = "200", description = "Listado paginado de tareas del grupo"),
-        @ApiResponse(responseCode = "400", description = "Cursor, límite o filtro inválido"),
-        @ApiResponse(responseCode = "401", description = "Usuario no autenticado"),
-        @ApiResponse(
-                responseCode = "403",
-                description = "Acceso denegado (el grupo no pertenece al usuario)"),
-        @ApiResponse(responseCode = "404", description = "Grupo no encontrado")
-    })
-    public ResponseEntity<KeysetPage<TaskResponse>> listGroupTasks(
-            @Parameter(description = "Identificador del grupo", example = "1") @PathVariable
-                    Long groupId,
+                    List<Long> tagIds,
             @Parameter(
                             description = "Filtro de estado de tareas (PENDING, COMPLETED, ALL)",
                             example = "PENDING")
@@ -299,6 +281,17 @@ public class TaskController {
                                             + " tarea")
                     @RequestParam(required = false)
                     String search,
+            @Parameter(description = "Campo de fecha para filtrar (CREATED o DUE)")
+                    @RequestParam(required = false)
+                    TaskDateField dateField,
+            @Parameter(description = "Fecha inicial ISO-8601 inclusive (yyyy-MM-dd)")
+                    @RequestParam(required = false)
+                    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+                    LocalDate dateFrom,
+            @Parameter(description = "Fecha final ISO-8601 inclusive (yyyy-MM-dd)")
+                    @RequestParam(required = false)
+                    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+                    LocalDate dateTo,
             @Parameter(description = "Cursor opaco Base64URL de la página anterior")
                     @RequestParam(required = false)
                     String cursor,
@@ -306,6 +299,65 @@ public class TaskController {
                     @RequestParam(defaultValue = "20")
                     int limit) {
         return ResponseEntity.ok(
-                taskService.listGroupTasks(groupId, status, search, cursor, limit));
+                taskService.listTasks(
+                        groupIds, tagIds, status, search, dateField, dateFrom, dateTo, cursor,
+                        limit));
+    }
+
+    @GetMapping("/groups/{groupId}/tasks")
+    @SecurityRequirements({@SecurityRequirement(name = OpenApiConfig.SECURITY_SESSION_COOKIE)})
+    @Operation(
+            summary = "Listar tareas de un grupo específico con paginación Keyset y filtros",
+            description =
+                    "Permite combinar estado, búsqueda parcial por título, rango de fechas"
+                            + " (`dateField`, `dateFrom`, `dateTo`) y etiquetas del grupo"
+                            + " (`tagIds` con semántica OR).")
+    @ApiResponses({
+        @ApiResponse(responseCode = "200", description = "Listado paginado de tareas del grupo"),
+        @ApiResponse(responseCode = "400", description = "Cursor, límite o filtro inválido"),
+        @ApiResponse(responseCode = "401", description = "Usuario no autenticado"),
+        @ApiResponse(
+                responseCode = "403",
+                description = "Acceso denegado (el grupo no pertenece al usuario)"),
+        @ApiResponse(responseCode = "404", description = "Grupo o etiqueta no encontrada")
+    })
+    public ResponseEntity<KeysetPage<TaskResponse>> listGroupTasks(
+            @Parameter(description = "Identificador del grupo", example = "1") @PathVariable
+                    Long groupId,
+            @Parameter(description = "Lista opcional de IDs de etiquetas del grupo (OR)")
+                    @RequestParam(required = false)
+                    List<Long> tagIds,
+            @Parameter(
+                            description = "Filtro de estado de tareas (PENDING, COMPLETED, ALL)",
+                            example = "PENDING")
+                    @RequestParam(defaultValue = "PENDING")
+                    TaskStatusFilter status,
+            @Parameter(
+                            description =
+                                    "Búsqueda parcial insensible a mayúsculas sobre el título de la"
+                                            + " tarea")
+                    @RequestParam(required = false)
+                    String search,
+            @Parameter(description = "Campo de fecha para filtrar (CREATED o DUE)")
+                    @RequestParam(required = false)
+                    TaskDateField dateField,
+            @Parameter(description = "Fecha inicial ISO-8601 inclusive (yyyy-MM-dd)")
+                    @RequestParam(required = false)
+                    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+                    LocalDate dateFrom,
+            @Parameter(description = "Fecha final ISO-8601 inclusive (yyyy-MM-dd)")
+                    @RequestParam(required = false)
+                    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+                    LocalDate dateTo,
+            @Parameter(description = "Cursor opaco Base64URL de la página anterior")
+                    @RequestParam(required = false)
+                    String cursor,
+            @Parameter(description = "Cantidad máxima de elementos por página (1 a 50)")
+                    @RequestParam(defaultValue = "20")
+                    int limit) {
+        return ResponseEntity.ok(
+                taskService.listGroupTasks(
+                        groupId, tagIds, status, search, dateField, dateFrom, dateTo, cursor,
+                        limit));
     }
 }

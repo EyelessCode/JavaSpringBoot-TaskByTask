@@ -53,6 +53,11 @@ public class TaskService {
     private static final int MAX_PAGE_LIMIT = 50;
     static final String SHARED_GROUP_MOVE_COPY_FORBIDDEN_MESSAGE =
             "Mover y copiar tareas con grupos compartidos no está disponible todavía";
+    static final String TAG_FILTER_SINGLE_GROUP_MESSAGE =
+            "El filtro por etiquetas solo está disponible cuando se selecciona exactamente un"
+                    + " grupo.";
+    static final String TAG_FILTER_FOREIGN_GROUP_MESSAGE =
+            "Todas las etiquetas del filtro deben pertenecer al grupo seleccionado.";
 
     private final TaskRepository taskRepository;
     private final TaskTagRepository taskTagRepository;
@@ -670,14 +675,37 @@ public class TaskService {
 
     @Transactional(readOnly = true)
     public KeysetPage<TaskResponse> listTasks(
-            List<Long> groupIds, TaskStatusFilter status, String search, String cursor, int limit) {
-        validateLimit(limit);
+            List<Long> groupIds,
+            List<Long> tagIds,
+            TaskStatusFilter status,
+            String search,
+            TaskDateField dateField,
+            LocalDate dateFrom,
+            LocalDate dateTo,
+            String cursor,
+            int limit) {
         Long userId = SecurityUtils.getCurrentUserId();
+        User user =
+                userRepository
+                        .findById(userId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado"));
+        ZoneId userZone = dateTimeProvider.parseZoneId(user.getTimezone());
+        Instant now = dateTimeProvider.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDate todayInUserZone = LocalDate.ofInstant(now, userZone);
 
-        List<Long> distinctGroupIds =
-                groupIds == null
-                        ? List.of()
-                        : groupIds.stream().filter(Objects::nonNull).distinct().toList();
+        // Step 2 (FLT-REQ-10 / FLT-REQ-04): date-range logical checks
+        TaskDateFilter dateFilter =
+                TaskDateFilter.resolve(dateField, dateFrom, dateTo, userZone, todayInUserZone)
+                        .orElse(null);
+
+        // Step 3 (FLT-REQ-10 / FLT-REQ-06): tagIds allowed only for exactly 1 distinct group
+        List<Long> distinctGroupIds = deduplicateIds(groupIds);
+        List<Long> distinctTagIds = deduplicateIds(tagIds);
+        if (!distinctTagIds.isEmpty() && distinctGroupIds.size() != 1) {
+            throw new BadRequestException(TAG_FILTER_SINGLE_GROUP_MESSAGE);
+        }
+
+        // Step 4 (FLT-REQ-10): group existence (404) then membership (403)
         if (!distinctGroupIds.isEmpty()) {
             List<Group> foundGroups = groupRepository.findAllByIdInWithCreator(distinctGroupIds);
             if (foundGroups.size() != distinctGroupIds.size()) {
@@ -689,24 +717,115 @@ public class TaskService {
             }
         }
 
-        return executeTaskListing(userId, distinctGroupIds, status, search, cursor, limit);
+        // Step 5 (FLT-REQ-10 / FLT-REQ-07): tagIds existence (404) -> accessible (403) -> owns
+        // (400)
+        if (!distinctTagIds.isEmpty()) {
+            validateTagIdsForGroup(distinctTagIds, distinctGroupIds.getFirst(), userId);
+        }
+
+        // Step 6 (FLT-REQ-10): limit & cursor validation
+        validateLimit(limit);
+        return executeTaskListing(
+                userId,
+                userZone,
+                now,
+                distinctGroupIds,
+                distinctTagIds,
+                status,
+                search,
+                dateFilter,
+                cursor,
+                limit);
     }
 
     @Transactional(readOnly = true)
     public KeysetPage<TaskResponse> listGroupTasks(
-            Long groupId, TaskStatusFilter status, String search, String cursor, int limit) {
-        validateLimit(limit);
+            Long groupId,
+            List<Long> tagIds,
+            TaskStatusFilter status,
+            String search,
+            TaskDateField dateField,
+            LocalDate dateFrom,
+            LocalDate dateTo,
+            String cursor,
+            int limit) {
         Long userId = SecurityUtils.getCurrentUserId();
+        User user =
+                userRepository
+                        .findById(userId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado"));
+        ZoneId userZone = dateTimeProvider.parseZoneId(user.getTimezone());
+        Instant now = dateTimeProvider.now().truncatedTo(ChronoUnit.MICROS);
+        LocalDate todayInUserZone = LocalDate.ofInstant(now, userZone);
+
+        // Step 2 (FLT-REQ-10 / FLT-REQ-04): date-range logical checks
+        TaskDateFilter dateFilter =
+                TaskDateFilter.resolve(dateField, dateFrom, dateTo, userZone, todayInUserZone)
+                        .orElse(null);
+
+        // Step 4 (FLT-REQ-10): group existence (404) then membership (403)
         groupAuthorizationService.requireMember(groupId, userId);
 
-        return executeTaskListing(userId, List.of(groupId), status, search, cursor, limit);
+        // Step 5 (FLT-REQ-10 / FLT-REQ-07): tagIds validation
+        List<Long> distinctTagIds = deduplicateIds(tagIds);
+        if (!distinctTagIds.isEmpty()) {
+            validateTagIdsForGroup(distinctTagIds, groupId, userId);
+        }
+
+        // Step 6 (FLT-REQ-10): limit & cursor validation
+        validateLimit(limit);
+        return executeTaskListing(
+                userId,
+                userZone,
+                now,
+                List.of(groupId),
+                distinctTagIds,
+                status,
+                search,
+                dateFilter,
+                cursor,
+                limit);
+    }
+
+    private void validateTagIdsForGroup(
+            List<Long> distinctTagIds, Long selectedGroupId, Long userId) {
+        List<Tag> foundTags = tagRepository.findAllByIdInWithGroup(distinctTagIds);
+        if (foundTags.size() != distinctTagIds.size()) {
+            throw new ResourceNotFoundException("Etiqueta no encontrada");
+        }
+        Set<Long> memberGroupIds =
+                groupMembershipRepository.findByUserId(userId).stream()
+                        .map(m -> m.getGroup().getId())
+                        .collect(Collectors.toSet());
+        for (Tag tag : foundTags) {
+            if (!memberGroupIds.contains(tag.getGroup().getId())) {
+                throw new org.springframework.security.access.AccessDeniedException(
+                        GroupAuthorizationService.ACCESS_DENIED_MESSAGE);
+            }
+        }
+        for (Tag tag : foundTags) {
+            if (!tag.getGroup().getId().equals(selectedGroupId)) {
+                throw new BadRequestException(TAG_FILTER_FOREIGN_GROUP_MESSAGE);
+            }
+        }
+    }
+
+    private static List<Long> deduplicateIds(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        return ids.stream().filter(Objects::nonNull).distinct().toList();
     }
 
     private KeysetPage<TaskResponse> executeTaskListing(
             Long userId,
+            ZoneId userZone,
+            Instant now,
             List<Long> distinctGroupIds,
+            List<Long> distinctTagIds,
             TaskStatusFilter status,
             String search,
+            TaskDateFilter dateFilter,
             String cursor,
             int limit) {
         TaskStatusFilter effectiveStatus = status != null ? status : TaskStatusFilter.PENDING;
@@ -726,22 +845,22 @@ public class TaskService {
                 (search != null && !search.isBlank())
                         ? SqlLikePattern.containsIgnoreCase(search.trim())
                         : null;
+        boolean resultView =
+                distinctGroupIds.isEmpty() && (searchPattern != null || dateFilter != null);
 
-        User user =
-                userRepository
-                        .findById(userId)
-                        .orElseThrow(() -> new ResourceNotFoundException("Usuario no encontrado"));
-        ZoneId userZone = dateTimeProvider.parseZoneId(user.getTimezone());
-        Instant now = dateTimeProvider.now().truncatedTo(ChronoUnit.MICROS);
-
-        List<Task> rows =
-                taskRepository.findTasksByKeyset(
+        TaskListFilter filter =
+                new TaskListFilter(
                         userId,
                         distinctGroupIds,
+                        distinctTagIds,
                         effectiveStatus,
                         searchPattern,
+                        dateFilter,
+                        resultView,
                         decodedCursor,
                         limit);
+
+        List<Task> rows = taskRepository.findTasksByKeyset(filter);
 
         boolean hasNext = rows.size() > limit;
         List<Task> pageTasks = hasNext ? rows.subList(0, limit) : rows;
