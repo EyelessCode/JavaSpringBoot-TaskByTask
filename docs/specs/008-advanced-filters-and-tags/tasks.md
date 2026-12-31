@@ -63,7 +63,7 @@
     - Ampliar `TagMapperTest` y crear `GroupTagManagementIntegrationTest` cubriendo `GTM-REQ-01..04`, `EC-10` (incluida carrera concurrente real con `ExecutorService`/`CountDownLatch`), `EC-11`, `EC-12`, `401`, CSRF `403` y verificación de que `PATCH` no crea notificaciones `TASK_UPDATED`.
   - **Criterio de finalización (Done when):** `./mvnw spotless:check compile test-compile` y `./mvnw test -Dtest=TagMapperTest,GroupTagManagementIntegrationTest,TagEndpointsIntegrationTest` pasan al 100%.
 
-- [ ] **T4: Revisión de regresión y alineación de suites existentes (`task/`, `tag/`)**
+- [x] **T4: Revisión de regresión y alineación de suites existentes (`task/`, `tag/`)**
   - **Requisitos cubiertos:** `FLT-REQ-08`, `FLT-REQ-09`, `FLT-REQ-10`, `GTM-REQ-01`.
   - **Archivos a revisar/ajustar (solo si se requiere):**
     - `src/test/java/com/eyelesscode/task_by_task/task/TaskPaginationAndFilterIntegrationTest.java`
