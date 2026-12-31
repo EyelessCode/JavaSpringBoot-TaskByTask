@@ -49,15 +49,16 @@ public class OpenApiConfig {
                 .info(
                         new Info()
                                 .title("Task by Task API")
-                                .version("1.2.0")
+                                .version("1.3.0")
                                 .description(
                                         """
-                                        API REST de Task by Task para gestionar tareas personales y colaborativas por grupos y etiquetas, subtareas de un solo nivel (RF-18), recordatorios previos fijos (RF-20), grupos compartidos (RF-08), roles cerrados (RF-09), invitaciones in-app con caducidad de 24 horas (RF-10), asignación de tareas (RF-19), filtros combinados con paginación Keyset y notificaciones in-app / Web Push (VAPID RFC 8292).
+                                        API REST de Task by Task para gestionar tareas personales y colaborativas por grupos y etiquetas, subtareas de un solo nivel (RF-18), recordatorios previos fijos (RF-20), grupos compartidos (RF-08), roles cerrados (RF-09), invitaciones in-app con caducidad de 24 horas (RF-10), asignación de tareas (RF-19), filtros avanzados por fecha y etiqueta (RF-26), Vista de resultados, gestión de etiquetas del grupo (RF-23), paginación Keyset y notificaciones in-app / Web Push (VAPID RFC 8292).
 
                                         - **Autenticación y CSRF:** Cookie `SESSION` (`HttpOnly`, `SameSite=Lax`) y cabecera `X-XSRF-TOKEN` obtenida mediante `GET /api/v1/auth/csrf` (cookie `XSRF-TOKEN`).
                                         - **Fechas y zonas horarias:** Los instantes se almacenan en UTC y la zona horaria del usuario se expresa como `ZoneId` IANA (ej. `America/Lima`, `UTC`). Las preferencias de hora soportan `24H` y `12H`.
                                         - **Regla de vencimiento y avisos (RF-14, RF-28):** Las tareas solo con fecha (`yyyy-MM-dd`) disparan su aviso a las `09:00 AM` hora local del usuario, pero solo se consideran vencidas al finalizar el día (`23:59:59.999` hora local). En grupos compartidos se notifica exclusivamente al usuario asignado (`RNF-20`).
                                         - **Subtareas y recordatorios previos (RF-18, RF-20):** Cada tarea admite hasta 25 subtareas de un solo nivel con sincronización bidireccional de completado, y hasta 5 recordatorios previos fijos (`MINUTES_15`, `MINUTES_30`, `HOURS_1`, `HOURS_6`, `DAYS_1`) exclusivos para tareas con fecha y hora.
+                                        - **Filtros avanzados, Vista de resultados y etiquetas del grupo (RF-23, RF-26):** `GET /api/v1/tasks` y `GET /api/v1/groups/{groupId}/tasks` admiten `dateField` (`CREATED` | `DUE`), `dateFrom`, `dateTo` y `tagIds` (OR en un único grupo). Sin `groupIds` y con `search` no blanco o `dateField`, `GET /api/v1/tasks` activa la Vista de resultados. Las etiquetas del grupo exponen `taskCount` (pendientes + completadas) y admiten renombrado con `PATCH /api/v1/groups/{groupId}/tags/{tagId}`.
                                         - **Errores:** Todas las respuestas de error siguen RFC 7807 (`application/problem+json`) en español.
                                         """))
                 .components(

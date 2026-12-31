@@ -72,7 +72,7 @@
     - Verificar que todas las pruebas previas de `task/` y `tag/` pasen íntegramente tras la cadena de precedencia de 7 pasos (`FLT-REQ-10`), la Vista de resultados (`FLT-REQ-08`) y el campo aditivo `taskCount` en `GET`/`POST /groups/{groupId}/tags` (`GTM-REQ-01`), ajustando únicamente cualquier aserción previa que asumiera explícitamente la antigua precedencia o ausencia de `taskCount`.
   - **Criterio de finalización (Done when):** `./mvnw spotless:check compile test-compile` y `./mvnw test -Dtest=Task*IntegrationTest,Tag*IntegrationTest,Subtask*IntegrationTest,SharedGroup*IntegrationTest` pasan al 100%.
 
-- [ ] **T5: Contrato OpenAPI 3 `v1.3.0` (`OpenApiConfig` y `OpenApiContractIntegrationTest`)**
+- [x] **T5: Contrato OpenAPI 3 `v1.3.0` (`OpenApiConfig` y `OpenApiContractIntegrationTest`)**
   - **Requisitos cubiertos:** `FLT-REQ-10`, `GTM-REQ-01`..`04`, contrato OpenAPI 3 en español (`HRD-REQ-17`..`19`).
   - **Archivos a modificar:**
     - `src/main/java/com/eyelesscode/task_by_task/shared/config/OpenApiConfig.java`

@@ -41,7 +41,7 @@ class OpenApiContractIntegrationTest extends AbstractIntegrationTest {
         // 1. Metadatos OpenAPI 3 en español
         assertThat(root.path("openapi").asString()).startsWith("3.");
         assertThat(root.path("info").path("title").asString()).isEqualTo("Task by Task API");
-        assertThat(root.path("info").path("version").asString()).isEqualTo("1.2.0");
+        assertThat(root.path("info").path("version").asString()).isEqualTo("1.3.0");
         assertThat(root.path("info").path("description").asString())
                 .contains("SESSION")
                 .contains("X-XSRF-TOKEN")
@@ -49,7 +49,10 @@ class OpenApiContractIntegrationTest extends AbstractIntegrationTest {
                 .contains("subtareas")
                 .contains("recordatorios previos")
                 .contains("grupos compartidos")
-                .contains("asignación de tareas");
+                .contains("asignación de tareas")
+                .contains("filtros avanzados")
+                .contains("Vista de resultados")
+                .contains("etiquetas del grupo");
 
         // 2. Esquemas de seguridad (sessionCookie + csrfToken)
         JsonNode securitySchemes = root.path("components").path("securitySchemes");
@@ -73,9 +76,12 @@ class OpenApiContractIntegrationTest extends AbstractIntegrationTest {
                         "ProblemDetailResponse",
                         "ValidationErrorDetail",
                         "UpdateTaskPatchRequest",
-                        "UpdateTaskAssigneePatchRequest")
+                        "UpdateTaskAssigneePatchRequest",
+                        "GroupTagResponse")
                 .noneMatch(name -> name.startsWith("PatchField"))
                 .doesNotContain("UpdateTaskAssigneeRequest");
+
+        assertThat(schemas.path("GroupTagResponse").path("properties").has("taskCount")).isTrue();
 
         JsonNode patchSchema = schemas.path("UpdateTaskPatchRequest");
         JsonNode patchProps = patchSchema.path("properties");
@@ -262,6 +268,19 @@ class OpenApiContractIntegrationTest extends AbstractIntegrationTest {
             assertThat(paths.path(ownershipGet).path("get").path("responses").has("403"))
                     .as("GET %s debe documentar 403 por ownership", ownershipGet)
                     .isTrue();
+        }
+
+        // 8. Verificar contrato 008: PATCH /groups/{groupId}/tags/{tagId} y filtros avanzados
+        assertThat(paths.path("/api/v1/groups/{groupId}/tags/{tagId}").has("patch")).isTrue();
+        for (String filterPath : List.of("/api/v1/tasks", "/api/v1/groups/{groupId}/tasks")) {
+            JsonNode params = paths.path(filterPath).path("get").path("parameters");
+            List<String> paramNames = new ArrayList<>();
+            for (JsonNode param : params) {
+                paramNames.add(param.path("name").asString());
+            }
+            assertThat(paramNames)
+                    .as("Parámetros de filtros avanzados en %s", filterPath)
+                    .contains("dateField", "dateFrom", "dateTo", "tagIds");
         }
     }
 }
