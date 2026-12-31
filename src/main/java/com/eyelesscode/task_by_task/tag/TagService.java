@@ -4,6 +4,7 @@ import com.eyelesscode.task_by_task.group.Group;
 import com.eyelesscode.task_by_task.group.GroupAccessContext;
 import com.eyelesscode.task_by_task.group.GroupAuthorizationService;
 import com.eyelesscode.task_by_task.shared.error.BadRequestException;
+import com.eyelesscode.task_by_task.shared.error.ResourceConflictException;
 import com.eyelesscode.task_by_task.shared.error.ResourceNotFoundException;
 import com.eyelesscode.task_by_task.shared.notification.CollaborationNotificationPort;
 import com.eyelesscode.task_by_task.shared.pagination.KeysetCursor;
@@ -13,18 +14,25 @@ import com.eyelesscode.task_by_task.shared.pagination.SqlLikePattern;
 import com.eyelesscode.task_by_task.shared.security.SecurityUtils;
 import com.eyelesscode.task_by_task.shared.time.DateTimeProvider;
 import com.eyelesscode.task_by_task.tag.dto.CreateTagRequest;
-import com.eyelesscode.task_by_task.tag.dto.TagResponse;
+import com.eyelesscode.task_by_task.tag.dto.GroupTagResponse;
+import com.eyelesscode.task_by_task.tag.dto.UpdateTagRequest;
 import com.eyelesscode.task_by_task.user.User;
 import com.eyelesscode.task_by_task.user.UserRepository;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,6 +41,8 @@ public class TagService {
 
     private static final int MIN_PAGE_LIMIT = 1;
     private static final int MAX_PAGE_LIMIT = 50;
+    static final String DUPLICATE_TAG_NAME_MESSAGE =
+            "Ya existe una etiqueta con ese nombre en el grupo";
 
     private final TagRepository tagRepository;
     private final GroupAuthorizationService groupAuthorizationService;
@@ -41,6 +51,7 @@ public class TagService {
     private final KeysetCursorCodec keysetCursorCodec;
     private final DateTimeProvider dateTimeProvider;
     private final JdbcTemplate jdbcTemplate;
+    private final NamedParameterJdbcTemplate namedParameterJdbcTemplate;
 
     public TagService(
             TagRepository tagRepository,
@@ -57,23 +68,26 @@ public class TagService {
         this.keysetCursorCodec = keysetCursorCodec;
         this.dateTimeProvider = dateTimeProvider;
         this.jdbcTemplate = jdbcTemplate;
+        this.namedParameterJdbcTemplate = new NamedParameterJdbcTemplate(jdbcTemplate);
     }
 
     public record TagResolution(Tag tag, boolean created) {}
 
-    public record TagCreationResult(TagResponse response, boolean created) {}
+    public record TagCreationResult(GroupTagResponse response, boolean created) {}
 
     @Transactional(readOnly = true)
-    public KeysetPage<TagResponse> listGroupTags(
+    public KeysetPage<GroupTagResponse> listGroupTags(
             Long groupId, String query, String cursor, int limit) {
-        if (limit < MIN_PAGE_LIMIT || limit > MAX_PAGE_LIMIT) {
-            throw new BadRequestException("El límite de paginación debe estar entre 1 y 50");
-        }
-
+        // FLT-REQ-10: group existence (404) & membership (403) BEFORE limit/cursor (400)
         Group group =
                 groupAuthorizationService
                         .requireMember(groupId, SecurityUtils.getCurrentUserId())
                         .group();
+
+        if (limit < MIN_PAGE_LIMIT || limit > MAX_PAGE_LIMIT) {
+            throw new BadRequestException("El límite de paginación debe estar entre 1 y 50");
+        }
+
         Pageable pageable = PageRequest.of(0, limit + 1);
         String trimmedQuery = query != null ? query.trim() : "";
 
@@ -106,14 +120,27 @@ public class TagService {
             }
         }
 
-        List<TagResponse> responses = tags.stream().map(TagMapper::toResponse).toList();
+        boolean hasNext = tags.size() > limit;
+        List<Tag> pageTags = hasNext ? tags.subList(0, limit) : tags;
+        Map<Long, Long> taskCountsByTagId =
+                countTasksByTagIds(pageTags.stream().map(Tag::getId).toList());
+
+        List<GroupTagResponse> responses =
+                pageTags.stream()
+                        .map(
+                                tag ->
+                                        TagMapper.toGroupTagResponse(
+                                                tag,
+                                                taskCountsByTagId.getOrDefault(tag.getId(), 0L)))
+                        .toList();
+
         String nextCursor = null;
-        if (responses.size() > limit) {
-            TagResponse last = responses.get(limit - 1);
+        if (hasNext) {
+            GroupTagResponse last = responses.get(limit - 1);
             nextCursor = keysetCursorCodec.encodeTagCursor(last.name(), last.id());
         }
 
-        return KeysetPage.of(responses, limit, nextCursor);
+        return new KeysetPage<>(responses, nextCursor, hasNext, responses.size());
     }
 
     @Transactional
@@ -124,7 +151,50 @@ public class TagService {
                         .group();
         Instant now = dateTimeProvider.now().truncatedTo(ChronoUnit.MICROS);
         TagResolution resolution = resolveOrCreateTag(group, request.name(), now);
-        return new TagCreationResult(TagMapper.toResponse(resolution.tag()), resolution.created());
+        long taskCount =
+                resolution.created()
+                        ? 0L
+                        : countTasksByTagIds(List.of(resolution.tag().getId()))
+                                .getOrDefault(resolution.tag().getId(), 0L);
+        return new TagCreationResult(
+                TagMapper.toGroupTagResponse(resolution.tag(), taskCount), resolution.created());
+    }
+
+    @Transactional
+    public GroupTagResponse renameGroupTag(Long groupId, Long tagId, UpdateTagRequest request) {
+        Long userId = SecurityUtils.getCurrentUserId();
+        groupAuthorizationService.requireManagerOrCreator(groupId, userId);
+
+        Tag tag =
+                tagRepository
+                        .findByIdWithGroupAndCreator(tagId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Etiqueta no encontrada"));
+
+        if (!tag.getGroup().getId().equals(groupId)) {
+            groupAuthorizationService.requireManagerOrCreator(tag.getGroup().getId(), userId);
+            throw new ResourceNotFoundException("Etiqueta no encontrada");
+        }
+
+        // Compute taskCount before saveAndFlush so the transaction is untouched on conflict
+        long taskCount = countTasksByTagIds(List.of(tagId)).getOrDefault(tagId, 0L);
+        String targetName = request.name();
+
+        if (tag.getName().equals(targetName)) {
+            return TagMapper.toGroupTagResponse(tag, taskCount);
+        }
+
+        Optional<Tag> colliding = tagRepository.findByGroupIdAndNormalizedName(groupId, targetName);
+        if (colliding.isPresent() && !colliding.get().getId().equals(tagId)) {
+            throw new ResourceConflictException(DUPLICATE_TAG_NAME_MESSAGE);
+        }
+
+        try {
+            tag.setName(targetName);
+            Tag saved = tagRepository.saveAndFlush(tag);
+            return TagMapper.toGroupTagResponse(saved, taskCount);
+        } catch (DataIntegrityViolationException ex) {
+            throw new ResourceConflictException(DUPLICATE_TAG_NAME_MESSAGE, ex);
+        }
     }
 
     @Transactional
@@ -220,5 +290,21 @@ public class TagService {
                         groupName);
             }
         }
+    }
+
+    private Map<Long, Long> countTasksByTagIds(Collection<Long> tagIds) {
+        if (tagIds == null || tagIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, Long> counts = new HashMap<>();
+        MapSqlParameterSource params = new MapSqlParameterSource("tagIds", tagIds);
+        namedParameterJdbcTemplate.query(
+                "SELECT tag_id, COUNT(*) AS cnt FROM task_tags WHERE tag_id IN (:tagIds)"
+                        + " GROUP BY tag_id",
+                params,
+                rs -> {
+                    counts.put(rs.getLong("tag_id"), rs.getLong("cnt"));
+                });
+        return counts;
     }
 }

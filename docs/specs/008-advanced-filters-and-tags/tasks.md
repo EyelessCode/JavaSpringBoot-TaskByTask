@@ -43,7 +43,7 @@
     - Crear `TaskAdvancedFiltersIntegrationTest` cubriendo `EC-01`..`EC-09`, los 4 casos del Apéndice C, Vista de resultados vs. Vista de grupos (incluido `?search=   ` blanco), OR multi-etiqueta con paginación Keyset multi-página sin duplicados, y pruebas explícitas de la cadena de precedencia de 7 pasos.
   - **Criterio de finalización (Done when):** `./mvnw spotless:check compile test-compile` y `./mvnw test -Dtest=TaskAdvancedFiltersIntegrationTest,TaskPaginationAndFilterIntegrationTest,SharedGroupPermissionsIntegrationTest` pasan al 100%.
 
-- [ ] **T3: Gestión de etiquetas del grupo (`RF-23`): `GroupTagResponse` con `taskCount` batch sin N+1 y `PATCH /api/v1/groups/{groupId}/tags/{tagId}`**
+- [x] **T3: Gestión de etiquetas del grupo (`RF-23`): `GroupTagResponse` con `taskCount` batch sin N+1 y `PATCH /api/v1/groups/{groupId}/tags/{tagId}`**
   - **Requisitos cubiertos:** `GTM-REQ-01`, `GTM-REQ-02`, `GTM-REQ-03`, `GTM-REQ-04`, `FLT-REQ-10`, `EC-10`, `EC-11`, `EC-12`, `RNF-17`.
   - **Archivos a crear/modificar:**
     - `src/main/java/com/eyelesscode/task_by_task/tag/dto/GroupTagResponse.java`

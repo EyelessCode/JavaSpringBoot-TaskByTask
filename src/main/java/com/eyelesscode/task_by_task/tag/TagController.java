@@ -3,7 +3,8 @@ package com.eyelesscode.task_by_task.tag;
 import com.eyelesscode.task_by_task.shared.config.OpenApiConfig;
 import com.eyelesscode.task_by_task.shared.pagination.KeysetPage;
 import com.eyelesscode.task_by_task.tag.dto.CreateTagRequest;
-import com.eyelesscode.task_by_task.tag.dto.TagResponse;
+import com.eyelesscode.task_by_task.tag.dto.GroupTagResponse;
+import com.eyelesscode.task_by_task.tag.dto.UpdateTagRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -16,6 +17,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -27,7 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/groups/{groupId}/tags")
 @Tag(
         name = "Tags",
-        description = "Gestión de etiquetas por grupo (unicidad insensible a mayúsculas)")
+        description = "Gestión de etiquetas por grupo (unicidad insensible a mayúsculas, RF-23)")
 public class TagController {
 
     private final TagService tagService;
@@ -41,8 +43,9 @@ public class TagController {
     @Operation(
             summary = "Listar o buscar etiquetas de un grupo con paginación Keyset",
             description =
-                    "Devuelve las etiquetas del grupo ordenadas alfabéticamente (insensible a"
-                            + " mayúsculas) con filtro opcional de búsqueda.")
+                    "Devuelve todas las etiquetas del grupo (usadas y sin uso) ordenadas"
+                            + " alfabéticamente con `taskCount` total (pendientes y completadas,"
+                            + " sin importar asignado ni rol).")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "Listado paginado de etiquetas"),
         @ApiResponse(responseCode = "400", description = "Cursor o límite inválido"),
@@ -52,7 +55,7 @@ public class TagController {
                 description = "Acceso denegado (el grupo no pertenece al usuario)"),
         @ApiResponse(responseCode = "404", description = "Grupo no encontrado")
     })
-    public ResponseEntity<KeysetPage<TagResponse>> listGroupTags(
+    public ResponseEntity<KeysetPage<GroupTagResponse>> listGroupTags(
             @Parameter(description = "Identificador del grupo", example = "1") @PathVariable
                     Long groupId,
             @Parameter(description = "Texto parcial para filtrar etiquetas por nombre")
@@ -72,8 +75,8 @@ public class TagController {
             summary = "Crear o reutilizar una etiqueta dentro de un grupo",
             description =
                     "Si ya existe una etiqueta equivalente (`TRIM(LOWER(name))`) en el grupo,"
-                            + " devuelve HTTP 200 con la existente; si es nueva, devuelve HTTP"
-                            + " 201.")
+                            + " devuelve HTTP 200 con la existente y su `taskCount`; si es nueva,"
+                            + " devuelve HTTP 201 con `taskCount = 0`.")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "Etiqueta existente reutilizada"),
         @ApiResponse(responseCode = "201", description = "Etiqueta creada correctamente"),
@@ -85,13 +88,44 @@ public class TagController {
         @ApiResponse(responseCode = "404", description = "Grupo no encontrado"),
         @ApiResponse(responseCode = "415", description = "Tipo de medio no soportado")
     })
-    public ResponseEntity<TagResponse> createOrReuseTag(
+    public ResponseEntity<GroupTagResponse> createOrReuseTag(
             @Parameter(description = "Identificador del grupo", example = "1") @PathVariable
                     Long groupId,
             @Valid @RequestBody CreateTagRequest request) {
         TagService.TagCreationResult result = tagService.createOrReuseTag(groupId, request);
         HttpStatus status = result.created() ? HttpStatus.CREATED : HttpStatus.OK;
         return ResponseEntity.status(status).body(result.response());
+    }
+
+    @PatchMapping("/{tagId}")
+    @Operation(
+            summary = "Renombrar una etiqueta del grupo (CREATOR o MANAGER)",
+            description =
+                    "Permite cambiar el nombre o mayúsculas/minúsculas de una etiqueta existente."
+                            + " Rechaza colisiones `TRIM(LOWER(name))` con otra etiqueta del mismo"
+                            + " grupo con HTTP 409. No emite notificaciones `TASK_UPDATED`.")
+    @ApiResponses({
+        @ApiResponse(responseCode = "200", description = "Etiqueta renombrada correctamente"),
+        @ApiResponse(
+                responseCode = "400",
+                description = "Error de validación (1 a 30 caracteres, sin comas ni ';')"),
+        @ApiResponse(responseCode = "401", description = "Usuario no autenticado"),
+        @ApiResponse(
+                responseCode = "403",
+                description = "Token CSRF inválido o rol insuficiente (solo CREATOR/MANAGER)"),
+        @ApiResponse(responseCode = "404", description = "Grupo o etiqueta no encontrados"),
+        @ApiResponse(
+                responseCode = "409",
+                description = "Ya existe otra etiqueta con ese nombre en el grupo"),
+        @ApiResponse(responseCode = "415", description = "Tipo de medio no soportado")
+    })
+    public ResponseEntity<GroupTagResponse> renameGroupTag(
+            @Parameter(description = "Identificador del grupo", example = "1") @PathVariable
+                    Long groupId,
+            @Parameter(description = "Identificador de la etiqueta", example = "10") @PathVariable
+                    Long tagId,
+            @Valid @RequestBody UpdateTagRequest request) {
+        return ResponseEntity.ok(tagService.renameGroupTag(groupId, tagId, request));
     }
 
     @DeleteMapping("/{tagId}")
