@@ -1,5 +1,6 @@
 package com.eyelesscode.task_by_task.tag;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Pageable;
@@ -11,6 +12,9 @@ public interface TagRepository extends JpaRepository<Tag, Long> {
 
     @Query("SELECT t FROM Tag t JOIN FETCH t.group g JOIN FETCH g.creator WHERE t.id = :tagId")
     Optional<Tag> findByIdWithGroupAndCreator(@Param("tagId") Long tagId);
+
+    @Query("SELECT t FROM Tag t JOIN FETCH t.group g WHERE t.id IN :ids")
+    List<Tag> findAllByIdInWithGroup(@Param("ids") Collection<Long> ids);
 
     @Query(
             value =

@@ -14,7 +14,7 @@
 
 ## Tareas de Implementación
 
-- [ ] **T1: Lógica pura de rangos de fechas (`TaskDateField`, `TaskDateFilter`, `TaskListFilter`), `TagRepository.findAllByIdInWithGroup` y pruebas unitarias**
+- [x] **T1: Lógica pura de rangos de fechas (`TaskDateField`, `TaskDateFilter`, `TaskListFilter`), `TagRepository.findAllByIdInWithGroup` y pruebas unitarias**
   - **Requisitos cubiertos:** `FLT-REQ-02`, `FLT-REQ-03`, `FLT-REQ-04`, `EC-01`, `EC-02`, `EC-03`, `EC-04`.
   - **Archivos a crear/modificar:**
     - `src/main/java/com/eyelesscode/task_by_task/task/TaskDateField.java`
